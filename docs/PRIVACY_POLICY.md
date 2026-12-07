@@ -34,7 +34,7 @@ YouTube（youtube.com とそのサブドメイン、youtube-nocookie.com、youtu
 - 作業タブを開いているあいだ、ページの候補と処理状況をブラウザの session storage に置きます。クラウド同期の storage は使いません。作業タブを閉じると候補やタイトルは消します。ブラウザを終了したときも session storage は消えます。
 - 保存を開始したあとに作業タブを閉じた場合、終わっていない直接保存の完了確認に必要な最小限の情報だけを、その保存が終わるまで残すことがあります。
 - 初回ガイドを終えるかスキップすると、終えたガイドの版番号だけを端末内（`chrome.storage.local`、使えない環境ではブラウザの `localStorage`）に保存します。ガイドを自動で繰り返し表示しないためで、拡張を削除するまで残ります。ガイドで選んだ回答は保存しません（以前の版が保存した回答は、次に作業画面を開いたときに消します）。
-- Safari などで session storage が使えない環境では、上の作業情報を端末内の local storage に置きます。この場合、ブラウザを終了しただけでは消えないことがあります。
+- Safari などで session storage が使えない環境では、上の作業情報を端末内の local storage に置きます。この場合、ブラウザを終了しただけでは消えないことがあります。残った作業情報は、次にブラウザや拡張が起動したときに消します。
 - 利用者が自分で保存したファイルと、Chrome のダウンロード履歴は、拡張を閉じても残ります。拡張はそれらを自動では消しません。
 - 録画データは、保存が終わるまで作業タブのメモリ、または利用者が選んだファイルにあります。作業タブを閉じたりブラウザが落ちたりすると、未保存の録画は失われます。
 - サイトの Cookie やパスワードを、拡張が独自に読み出して保管することはありません。許可した配信元への取得は、ブラウザがもともと持っているログイン状態に従います。
@@ -74,7 +74,7 @@ On YouTube (youtube.com and its subdomains, youtube-nocookie.com, youtu.be, yout
 - While a workspace tab is open, candidate information and progress are kept in the browser's session storage. Sync storage is not used. Closing the workspace tab clears candidates and titles. Quitting the browser clears session storage as well.
 - If a direct save has already started and the workspace tab is then closed, the smallest information needed to confirm that save may remain until the save finishes.
 - When the first-run guide is finished or skipped, only the version number of that guide is stored on the device (`chrome.storage.local`, or the browser's `localStorage` where that is unavailable). It stops the guide from opening again by itself and stays until the extension is removed. Answers chosen in the guide are not stored; answers saved by an earlier version are deleted the next time the workspace opens.
-- Where session storage is unavailable, as in some Safari versions, the workspace information above is kept in local storage on the device and may survive quitting the browser.
+- Where session storage is unavailable, as in some Safari versions, the workspace information above is kept in local storage on the device and may survive quitting the browser. Leftover information is removed the next time the browser or the extension starts.
 - Files the person saved, and Chrome's download history, remain after the extension is closed. The extension does not delete them.
 - A recording stays in the workspace tab's memory, or in a file the person selected, until it is saved. Closing the tab or crashing the browser loses an unsaved recording.
 - The extension does not read or store site cookies or passwords on its own. A fetch to an origin the person allowed uses the browser's existing login state.

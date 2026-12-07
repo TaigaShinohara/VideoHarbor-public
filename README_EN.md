@@ -105,6 +105,6 @@ Please use responsibly in compliance with copyright and terms of service of resp
 
 YouTube pages (youtube.com and its subdomains, youtube-nocookie.com, youtu.be, youtubekids.com, googlevideo.com, and the related Google video hosts listed in the code) are not scanned, saved, or recorded as a video element or as the source tab. The workspace explains that the site is not supported. Screen and window recording stays available, because the person chooses the shared surface in Chrome's own picker.
 
-The only data kept after the browser quits is the finished first-run guide's version number, any site access you granted (removable from the extension's details page), and files you saved yourself; where Safari lacks session storage, workspace information may also remain.
+The only data kept after the browser quits is the finished first-run guide's version number, any site access you granted (removable from the extension's details page), and files you saved yourself; where Safari lacks session storage, workspace information may also remain until the browser or the extension next starts.
 
 The store-facing privacy policy is [docs/PRIVACY_POLICY.md](docs/PRIVACY_POLICY.md). `npm run package` builds `dist/videoharbor-<version>.zip` from the contents of `extension/`.

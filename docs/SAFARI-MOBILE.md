@@ -80,7 +80,7 @@ xcrun safari-web-extension-converter extension/ \
 - 準備済みファイルは1件に制限し、別候補の開始で勝手に破棄しません。共有後も保持枠を使用するため、保存先で内容を確認した後、明示的に破棄して次へ進んでください。詳しい検証範囲は [安定性検証記録](STABILITY-2026-11-04.md) を参照してください。
 
 - **作業情報の保存場所**:
-  `chrome.storage.session` がない場合、作業情報は `chrome.storage.local` に置くため、Safariを終了しただけでは消えないことがあります。
+  `chrome.storage.session` がない場合、作業情報は `chrome.storage.local` に置くため、Safariを終了しただけでは消えないことがあります。残った作業情報は、次にSafariや拡張が起動したときに消す実装です（Safari実機では未確認）。
 - **フォアグラウンド処理**:
   iOS WebKitは、作業タブがバックグラウンドに回ると短時間でJS実行をサスペンド（停止）します。HLS等の結合処理中はタブを切り替えずに完了をお待ちください。
 - **メモリ上限**:
