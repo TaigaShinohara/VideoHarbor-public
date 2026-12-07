@@ -419,7 +419,7 @@ function updateRecording(s) {
   $('preview').hidden=!live;$('preview-placeholder').hidden=live;$('live-badge').hidden=!(live || (s.method==='video' && ['recording','paused'].includes(s.phase)));
   $('live-label').textContent=awaiting ? '共有中 · 録画未開始' : s.phase==='paused' ? '一時停止中' : '録画中';
   const videoStage=s.method==='video' && ['starting','awaiting-position-decision','awaiting-audio-decision','recording','paused'].includes(s.phase) ? ['play',s.phase==='starting' ? '選んだ動画を確認中' : (awaiting || positionDecision) ? '録画はまだ始まっていません' : s.phase==='paused' ? '動画の録画を一時停止中' : '選んだ動画を録画中',`${s.target || reference?.title || '選んだ動画'} · 結果は停止後に確認できます。`] : null;
-  const stage=videoStage || {idle:['screen','録画の準備',targetHint],starting:['refresh','共有する対象を確認','Chromeの案内に従ってください。'],finalizing:['refresh','保存を確定中','この作業タブを閉じないでください。'],saving:['refresh','ファイルを保存中','保存先を確認してください。'],ready:['download','録画できました','ファイルへ保存して完了です。'],saved:['check','保存しました','直前の録画 · WebM'],error:['info','録画・保存を確認','下のメッセージを確認してください。']}[s.phase];
+  const stage=videoStage || {idle:['screen','プレビュー','録画を始めると、ここに状態が表示されます。'],starting:['refresh','共有する対象を確認','Chromeの案内に従ってください。'],finalizing:['refresh','保存を確定中','この作業タブを閉じないでください。'],saving:['refresh','ファイルを保存中','保存先を確認してください。'],ready:['download','録画できました','ファイルへ保存して完了です。'],saved:['check','保存しました','直前の録画 · WebM'],error:['info','録画・保存を確認','下のメッセージを確認してください。']}[s.phase];
   if(stage) {
     $('stage-icon').querySelector('use').setAttribute('href',`icons.svg#${stage[0]}`);
     $('stage-title').textContent=displayText(stage[1]);$('stage-hint').textContent=displayText(stage[2]);
@@ -462,6 +462,8 @@ function renderOnboarding(snap) {
   const modal = $('onboarding');
   if (!modal) return;
   modal.hidden = !snap.active;
+  // aria-modal alone leaves the page clickable and focusable behind the sheet.
+  document.querySelector('.shell').inert = snap.active;
   if (!snap.active) {
     previousOnboardingPageId = '';
     return;
@@ -579,7 +581,8 @@ if ($('onboarding')) {
     if (dx < 0 && !onboarding.currentPage()?.questionKey) void onboarding.next();
     else if (dx > 0) onboarding.back();
   }, {passive: true});
-  $('onboarding').addEventListener('keydown', e => {
+  // Focus falls back to <body> after a click on plain text, so listen on the document.
+  document.addEventListener('keydown', e => {
     if (!onboarding.active) return;
     if (e.key === 'ArrowRight' && !onboarding.currentPage()?.questionKey) {
       e.preventDefault();
@@ -621,6 +624,8 @@ try {
   await onboarding.initialize({
     autoOpen: Boolean(state?.fromAction) || !navigator.webdriver,
     forceOpen: Boolean(globalThis.__forceOnboarding),
+    // A recording started during the first scan must keep its stop button reachable.
+    canOpen: () => !recorder?.busy && !recorder?.snapshot().resultReady,
   });
   setInterval(async()=> {
     if(pollRunning || loading || requestPending || !state) return;

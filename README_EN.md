@@ -3,13 +3,15 @@
 [![CI](https://github.com/TaigaShinohara/VideoHarbor-public/actions/workflows/ci.yml/badge.svg)](https://github.com/TaigaShinohara/VideoHarbor-public/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Manifest V3](https://img.shields.io/badge/Manifest-V3-success.svg)](extension/manifest.json)
-[![Platform](https://img.shields.io/badge/Platform-Chrome%20116%2B%20%7C%20iOS%20Safari%2015%2B-orange.svg)](docs/SAFARI-MOBILE.md)
+[![Platform](https://img.shields.io/badge/Platform-Chrome%20116%2B%20%7C%20Safari%20(simulator%20only)-orange.svg)](docs/SAFARI-MOBILE.md)
 
 English | [日本語](README.md)
 
-**VideoHarbor** is a privacy-first, open-source browser extension (Chrome & Safari Web Extension) designed for direct video saving and selective recording (specific video element, entire tab, screen, or window).
+**VideoHarbor** is a privacy-first, open-source browser extension (Chrome, with a Safari Web Extension conversion checked only in the iOS Simulator) designed for direct video saving and selective recording (specific video element, entire tab, screen, or window).
 
 Zero build steps, zero external runtime dependencies, 100% local processing.
+
+> **The extension's screens are in Japanese only.** There is no English interface yet.
 
 ---
 
@@ -25,8 +27,8 @@ Zero build steps, zero external runtime dependencies, 100% local processing.
   - Automatically pauses the source video when recording finishes; synchronizes playback state upon start.
   - **Tab & Display Recording**: Supports tab capture (`tabCapture`) and full screen / window recording via standard picker (`getDisplayMedia`).
   - Sequential streaming file write support via File System Access API (OPFS).
-- **Mobile & Safari Web Extension Support**:
-  - Safari Web Extension conversion for iOS / iPadOS / macOS. API availability and verified environments vary; see [docs/SAFARI-MOBILE.md](docs/SAFARI-MOBILE.md).
+- **Mobile & Safari Web Extension (simulator-verified only)**:
+  - Convertible to a Safari Web Extension. Checked only in the iOS Simulator; physical iPhone/iPad, macOS Safari and iOS 15 are unverified. see [docs/SAFARI-MOBILE.md](docs/SAFARI-MOBILE.md).
   - Responsive layout with `env(safe-area-inset-*)` adherence and touch-friendly 44px+ tap targets.
   - Without `chrome.downloads`, direct MP4 files can also be fetched and inspected within a 256 MiB budget, then handed to a destination through **Web Share API**. A successful share means handoff, not confirmed persistence in Photos or Files.
   - One prepared file is retained per workspace until confirmed download completion or explicit discard. Retry sharing uses the retained bytes, including after rescanning. Another source or format cannot silently replace them. Closing/reloading the workspace or stopping the browser loses in-memory data. See the [stability validation record](docs/STABILITY-2026-11-04.md).
@@ -49,7 +51,7 @@ Zero build steps, zero external runtime dependencies, 100% local processing.
 3. Click **Load unpacked** and select the **`extension/`** folder in this repository.
 4. Open any webpage and click the VideoHarbor icon in the toolbar.
 
-### Safari (iOS 15+ / iPadOS / macOS)
+### Safari (physical devices unverified)
 See the detailed guide in [docs/SAFARI-MOBILE.md](docs/SAFARI-MOBILE.md) for converter commands, building with Xcode, and testing in simulator or on device.
 
 ---
@@ -102,5 +104,7 @@ This project is licensed under the [MIT License](LICENSE).
 Please use responsibly in compliance with copyright and terms of service of respective media owners.
 
 YouTube pages (youtube.com and its subdomains, youtube-nocookie.com, youtu.be, youtubekids.com, googlevideo.com, and the related Google video hosts listed in the code) are not scanned, saved, or recorded as a video element or as the source tab. The workspace explains that the site is not supported. Screen and window recording stays available, because the person chooses the shared surface in Chrome's own picker.
+
+The only data kept after the browser quits is the finished first-run guide's version number, any site access you granted (removable from the extension's details page), and files you saved yourself; where Safari lacks session storage, workspace information may also remain.
 
 The store-facing privacy policy is [docs/PRIVACY_POLICY.md](docs/PRIVACY_POLICY.md). `npm run package` builds `dist/videoharbor-<version>.zip` from the contents of `extension/`.

@@ -55,7 +55,7 @@ export class MediaProcessor {
   }
   async validate(bytes,extension,init,budget) {
     const length=bytes.byteLength,previous=budget.boxes;
-    const result=await this.run('validate',{bytes,extension,init:init==='file' ? 'file' : Boolean(init),boxes:previous});
+    const result=await this.run('validate',{bytes,extension,init:['file','protection'].includes(init) ? init : Boolean(init),boxes:previous});
     if(!(result?.bytes instanceof Uint8Array) || result.bytes.byteLength!==length || !Number.isSafeInteger(result.boxes) || result.boxes<previous || result.boxes>MEDIA_BOX_LIMIT) {
       this.close(failure());throw failure();
     }
@@ -64,8 +64,8 @@ export class MediaProcessor {
   async mux(tracks,{maxBytes=LIMIT}={}) {
     return this.output(await this.run('mux',{tracks,maxBytes}),maxBytes);
   }
-  async remux(bytes,{maxBytes=LIMIT}={}) {
-    return this.output(await this.run('remux',{bytes,maxBytes}),maxBytes);
+  async remux(bytes,{maxBytes=LIMIT,boundaries=[]}={}) {
+    return this.output(await this.run('remux',{bytes,maxBytes,boundaries}),maxBytes);
   }
   output(result,maxBytes) {
     if(!(result instanceof Blob) || result.type!=='video/mp4' || !result.size || result.size>maxBytes) {

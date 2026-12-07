@@ -103,6 +103,11 @@ try {
   await manager.screenshot({path:join(out, 'screenshots/01-save.png'), animations:'disabled'});
   await manager.locator('#record-tab').click();
   await manager.waitForFunction(() => document.querySelector('#record-view') && !document.querySelector('#record-view').hidden);
+  // Show a chosen video, and refuse to publish an image with the start button cut off.
+  await manager.locator('#record-video').selectOption({index:1});
+  await manager.waitForFunction(() => !document.querySelector('#start-record').disabled);
+  const start = await manager.evaluate(() => { window.scrollTo(0, 0); document.activeElement?.blur(); return {bottom:document.querySelector('#start-record').getBoundingClientRect().bottom, page:document.documentElement.scrollHeight}; });
+  if (start.bottom > 800 || start.page > 800) throw new Error(`record screen does not fit 1280x800: ${JSON.stringify(start)}`);
   await manager.screenshot({path:join(out, 'screenshots/02-record.png'), animations:'disabled'});
 
   const blocked = await context.newPage();

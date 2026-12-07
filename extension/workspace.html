@@ -97,7 +97,7 @@
   </section>
   <section id="record-view" class="view" role="tabpanel" aria-labelledby="record-tab" hidden>
     <div class="section-heading">
-      <div><h2 tabindex="-1" id="record-heading">選んだ動画を録画</h2><p class="subtitle">再生中の映像と音声をクリアにWebMでキャプチャします。</p></div>
+      <div><h2 tabindex="-1" id="record-heading">選んだ動画を録画</h2></div>
       <span class="format-chip"><svg class="icon small-icon" aria-hidden="true"><use href="icons.svg#video"></use></svg>WebM</span>
     </div>
     <div id="record-layout" class="record-layout">
@@ -111,7 +111,6 @@
                 <svg class="icon target-icon" aria-hidden="true"><use href="icons.svg#play"></use></svg>
                 <div class="target-texts">
                   <strong>選んだ動画のみ</strong>
-                  <span class="target-sub">ページの余白・UIを含めない</span>
                 </div>
               </div>
             </label>
@@ -121,7 +120,6 @@
                 <svg class="icon target-icon" aria-hidden="true"><use href="icons.svg#tab"></use></svg>
                 <div class="target-texts">
                   <strong>元のタブ全体</strong>
-                  <span class="target-sub">タブの表示領域すべて</span>
                 </div>
               </div>
             </label>
@@ -130,8 +128,7 @@
               <div class="target-card">
                 <svg class="icon target-icon" aria-hidden="true"><use href="icons.svg#screen"></use></svg>
                 <div class="target-texts">
-                  <strong>画面・ウィンドウ</strong>
-                  <span class="target-sub">Chrome標準の選択画面</span>
+                  <strong>画面・<wbr>ウィンドウ</strong>
                 </div>
               </div>
             </label>
@@ -150,7 +147,7 @@
               <div class="switch-title"><svg class="icon" aria-hidden="true"><use href="icons.svg#sound"></use></svg><span>音声を含める</span></div>
               <input id="record-audio" class="switch" type="checkbox" checked>
             </label>
-            <p class="hint audio-hint">※ 動画の音声を録音するには、元動画のミュートを解除し音量を上げてください（マイクは使用しません）。</p>
+            <p class="hint audio-hint">元動画のミュートを解除してください（マイクは使いません）。</p>
           </div>
           <details class="disclosure output-settings">
             <summary><svg class="icon small-icon" aria-hidden="true"><use href="icons.svg#folder"></use></svg>保存オプション: <span id="output-summary">停止後に保存</span></summary>
@@ -172,13 +169,6 @@
           </div>
           <button id="start-record" class="primary large-start-btn"><span class="record-dot" aria-hidden="true"></span><span>録画を開始する</span></button>
         </div>
-        <details class="disclosure recording-help">
-          <summary><svg class="icon" aria-hidden="true"><use href="icons.svg#help"></use></svg>録画のヒント・注意点</summary>
-          <div class="help-content">
-            <p><strong>動画のみの録画:</strong> 動画の画素と音声を直接キャプチャします。周りの広告やメニューは写りません。開始に合わせて元動画が自動再生されます。</p>
-            <p><strong>タブ・画面の録画:</strong> 表示されている領域全体をそのままキャプチャします。全画面録画などに適しています。</p>
-          </div>
-        </details>
       </div>
       <div id="record-stage" class="record-stage">
         <section id="record-result" class="record-result" aria-labelledby="result-heading" hidden>
@@ -196,8 +186,8 @@
           <video id="preview" class="preview" muted autoplay playsinline aria-label="録画対象のプレビュー" hidden></video>
           <div id="preview-placeholder" class="preview-placeholder">
             <span class="stage-illustration"><svg id="stage-icon" class="icon" aria-hidden="true"><use href="icons.svg#screen"></use></svg></span>
-            <strong id="stage-title">録画の準備完了</strong>
-            <p id="stage-hint">対象を選んで「録画を開始する」を押してください。</p>
+            <strong id="stage-title">プレビュー</strong>
+            <p id="stage-hint">録画を始めると、ここに状態が表示されます。</p>
           </div>
           <span id="live-badge" class="live-badge" hidden><span class="record-dot pulse" aria-hidden="true"></span><span id="live-label">録画中</span></span>
         </div>
@@ -233,9 +223,17 @@
             <button id="discard-record" class="secondary" hidden>破棄</button>
           </div>
         </div>
+        <details class="disclosure recording-help">
+          <summary><svg class="icon" aria-hidden="true"><use href="icons.svg#help"></use></svg>録画のヒント・注意点</summary>
+          <div class="help-content">
+            <p><strong>動画のみの録画:</strong> 動画の画素と音声を直接キャプチャします。周りの広告やメニューは写りません。開始に合わせて元動画が自動再生されます。</p>
+            <p><strong>タブ・画面の録画:</strong> 表示されている領域全体をそのままキャプチャします。全画面録画などに適しています。</p>
+          </div>
+        </details>
       </div>
     </div>
   </section>
+</main>
   <section id="onboarding" class="onboarding-backdrop" role="dialog" aria-modal="true" aria-labelledby="onboarding-heading" hidden>
     <div id="onboarding-sheet" class="onboarding-sheet" data-role="フック">
       <header class="onboarding-topbar">
@@ -258,5 +256,5 @@
       </div>
     </div>
   </section>
-</main><script type="module" src="workspace.js"></script></body>
+<script type="module" src="workspace.js"></script></body>
 </html>

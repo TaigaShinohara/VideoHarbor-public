@@ -353,3 +353,39 @@ test('HLS: expanded master and media URLs have an incremental memory budget with
     'https://media.test/path/low.m3u8':one});
   await assert.rejects(prepareHLS(base,h.fetch),/配信URLの合計.*4 MiB/);assert.equal(h.calls.length,2,'a memory limit must not try the next variant');
 });
+
+test('HLS: an audio-only variant never replaces unsupported video',async()=>{
+  const master='#EXTM3U\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="a",NAME="main",DEFAULT=YES,URI="audio.m3u8"\n#EXT-X-STREAM-INF:BANDWIDTH=900,RESOLUTION=320x240,CODECS="avc1.4d401f,mp4a.40.2",AUDIO="a"\nhigh.m3u8\n';
+  const audio=vod('#EXT-X-MAP:URI="audio-init.mp4"','#EXTINF:2,','audio.m4s');
+  for(const low of ['#EXT-X-STREAM-INF:BANDWIDTH=100,CODECS="mp4a.40.2"\naudio-only.m3u8','#EXT-X-STREAM-INF:BANDWIDTH=100\naudio.m3u8']) {
+    const h=resources({[base]:master+low,'https://media.test/path/high.m3u8':one,'https://media.test/path/audio-only.m3u8':audio,'https://media.test/path/audio.m3u8':audio});
+    await assert.rejects(prepareHLS(base,h.fetch),/別音声HLS/);
+  }
+  // The same rule holds when the audio-only choice hides inside a nested master.
+  const h=resources({[base]:'#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=900,RESOLUTION=320x240\nnested.m3u8',
+    'https://media.test/path/nested.m3u8':'#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=100,CODECS="mp4a.40.2"\naudio.m3u8','https://media.test/path/audio.m3u8':audio});
+  await assert.rejects(prepareHLS(base,h.fetch));
+  // An audio-only presentation is still saved.
+  const only=resources({[base]:'#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=100,CODECS="mp4a.40.2"\naudio.m3u8','https://media.test/path/audio.m3u8':audio});
+  assert.equal((await prepareHLS(base,only.fetch)).extension,'mp4');
+});
+
+test('HLS: informational tags are ignored while tags that change the content are refused',async()=>{
+  const tagged=vod('#EXT-X-CUE-OUT:30','#EXTINF:2,','#EXT-X-BITRATE:900','one.ts','#EXT-X-CUE-IN');
+  assert.equal((await prepareHLS(base,resources({[base]:tagged}).fetch)).segments.length,1);
+  for(const tag of ['#EXT-X-GAP','#EXT-X-I-FRAMES-ONLY','#EXT-X-DISCONTINUITY','#EXT-X-PART:DURATION=1,URI="p.ts"','#EXT-X-UNKNOWN']) {
+    await assert.rejects(prepareHLS(base,resources({[base]:vod(tag,'#EXTINF:2,','one.ts')}).fetch),/未対応/,tag);
+  }
+});
+
+test('HLS binary validation: CENC signalled only inside the MP4 is refused',()=>{
+  const entry=(name,header,...extra)=>box(name,concat(new Uint8Array(header),...extra));
+  const initWith=sample=>concat(box('ftyp'),box('moov',box('trak',box('mdia',box('minf',box('stbl',box('stsd',concat(new Uint8Array([0,0,0,0,0,0,0,1]),sample))))))));
+  const clear=initWith(entry('avc1',78,box('avcC',new Uint8Array(7))));
+  assert.equal(validateMediaSegment(clear,'mp4',true),clear);
+  for(const sample of [entry('encv',78),entry('enca',28),entry('avc1',78,box('sinf')),entry('mp4a',28,box('sinf'))]) {
+    assert.throws(()=>validateMediaSegment(initWith(sample),'mp4',true),/暗号化/);
+    assert.throws(()=>validateMediaSegment(concat(initWith(sample),box('mdat')),'mp4','file'),/暗号化/);
+  }
+  assert.throws(()=>validateMediaSegment(concat(box('moof',box('traf',box('senc',new Uint8Array(8)))),box('mdat')),'mp4',false),/暗号化/);
+});
