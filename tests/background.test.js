@@ -788,3 +788,18 @@ test('a replaced tab ID moves the workspace instead of leaving it to be treated 
   replaced.emit(101,100);
   await eventually(()=>h.store.get('workspace:work')?.workspaceTabId===101 && !h.store.has('captureLock'),'the new ID is stored');
 });
+
+test('recording polls are paced by the background without holding the capture queue',async t=>{
+  const h=await browser(t);h.state.videoElements=[videoRef];h.persist();
+  h.setScriptResults([{frameId:videoRef.frameId,documentId:videoRef.documentId,result:{state:'recording'}}]);
+  await h.send({type:'capture',mode:'video'});
+  const control=command=>h.send({type:'video-control',command,token:videoToken,reference:videoRef,ack:0});
+  await control('prepare');
+  const began=Date.now(),order=[];
+  const poll=control('poll').then(response=>{order.push('poll');return response;});
+  await h.send({type:'release'}).then(()=>order.push('release'));
+  const response=await poll;
+  assert.equal(response.ok,true,response.error);
+  assert.equal(response.data.paced,true);assert.ok(Date.now()-began>=140);
+  assert.deepEqual(order,['release','poll']);
+});

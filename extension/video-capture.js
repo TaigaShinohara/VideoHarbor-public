@@ -2,7 +2,7 @@ import {controlPageVideo} from './page-video-recording.js';
 
 const MAX_BLOCK_BYTES = 192 * 1024;
 // Re-sending the same ack is safe: the source repeats its pending block until acknowledged.
-const MAX_RETRIES = 3, RETRY_DELAY_MS = 500;
+const MAX_RETRIES = 3;
 const CONNECTION_ERROR = '元ページとの接続が終了しました。取得済みデータを保存できますが、再生できるか確認してください。';
 
 function safeMessage(error, fallback = CONNECTION_ERROR) {
@@ -31,8 +31,7 @@ class VideoCapture extends EventTarget {
         new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(CONNECTION_ERROR)), 6000); }),
       ]).finally(() => clearTimeout(timer));
       // An error reported by the source itself is final; lost or late replies may be retried.
-      if (response?.error) throw Object.assign(new Error(safeMessage(response.error)), {definitive: true});
-      if (!response) throw new Error(CONNECTION_ERROR);
+      if (!response || response.error) throw Object.assign(new Error(safeMessage(response?.error)), {definitive: Boolean(response?.error)});
       return response;
     });
     this.chain = task.catch(() => {});
@@ -69,8 +68,8 @@ class VideoCapture extends EventTarget {
     if (this.closed || this.stopped) return;
     if (this.polling) { this.nextDelay = Math.min(this.nextDelay ?? Infinity, delay); return; }
     clearTimeout(this.timer); this.timer = null;
-    // Hidden tabs run timers about once a second. Drain queued blocks without one so
-    // transfer is paced by messaging, not by throttling.
+    // Long-hidden tabs run chained timers about once a minute. Queued and paced polls
+    // continue without one, so transfer follows messaging instead.
     if (delay === 0) { queueMicrotask(() => void this.poll()); return; }
     this.timer = setTimeout(() => { this.timer = null; void this.poll(); }, delay);
   }
@@ -82,7 +81,8 @@ class VideoCapture extends EventTarget {
       try { response = await this.request('poll', {ack: this.ack}); }
       catch (error) {
         if (error.definitive || ++this.failedPolls > MAX_RETRIES) throw error;
-        this.nextDelay ??= RETRY_DELAY_MS;
+        // The background spaces failed polls; a page timer could be a minute late.
+        this.nextDelay = 0;
         return;
       }
       this.failedPolls = 0;
@@ -108,7 +108,7 @@ class VideoCapture extends EventTarget {
         if (!this.started) this.failure ||= response.failure || '録画を開始する前に動画の取得が終了しました。';
         this.finish(); return;
       }
-      this.schedule(response.chunk ? 0 : 150);
+      this.schedule(response.chunk || response.paced ? 0 : 150);
     } catch (error) {
       if (!this.closed) this.fail(safeMessage(error), true);
     } finally {

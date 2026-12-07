@@ -9,6 +9,10 @@ const KIND = 'videos';
 const PREFIX = 'workspace:';
 // An injected script in a frozen frame may never settle and would stall the shared queue.
 const SCRIPT_TIMEOUT_MS = 15000;
+// Chrome can run a hidden workspace's timers only once a minute, so idle and retry
+// delays of recording polls are spent here, after the capture queue is released.
+const POLL_IDLE_MS = 150, POLL_RETRY_MS = 500;
+const delay = ms => new Promise(resolve=>setTimeout(resolve,ms));
 // storage.session holds about 10 MB for all workspaces (at most four, plus closed queues).
 const DISCOVERY_BYTES = 1536 * 1024, HISTORY_BYTES = 256 * 1024;
 const byteLength = value => new TextEncoder().encode(JSON.stringify(value) ?? '').length;
@@ -452,7 +456,17 @@ chrome.runtime.onMessage.addListener((message,sender,respond) => {
     }
   });
   const pending = opening.get(message.sessionId);
-  (pending ? pending.then(run) : run()).then(data=>respond({ok:true,data}),error=>respond({ok:false,error:publicError(error)}));
+  const polling = message.type==='video-control' && message.command==='poll';
+  (pending ? pending.then(run) : run()).then(async data=>{
+    if(polling && data && !data.error) {
+      if(!data.chunk && !data.done) await delay(POLL_IDLE_MS);
+      data={...data,paced:true};
+    }
+    respond({ok:true,data});
+  },async error=>{
+    if(polling) await delay(POLL_RETRY_MS);
+    respond({ok:false,error:publicError(error)});
+  });
   return true;
 });
 // Register listeners at worker startup; storage keeps download IDs across suspension.

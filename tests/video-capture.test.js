@@ -180,6 +180,20 @@ test('retries are bounded and an error reported by the source is not retried',as
   }
 });
 
+test('paced polls continue without any page timer',async t=>{
+  let started=false,polls=0;
+  const {capture}=await harness(t,async request=>{
+    if(request.command==='close')return {closed:true};
+    if(request.command==='start'){started=true;return {...base,state:'recording'};}
+    if(started&&request.command==='poll')return {...base,state:'recording',paced:true,done:++polls===6};
+    return base;
+  });
+  t.mock.timers.enable({apis:['setTimeout']});
+  await capture.start();
+  for(let i=0;i<100&&!capture.stopped;i++)await tick();
+  assert.equal(polls,6);assert.ok(capture.stopped);
+});
+
 test('queued blocks drain without waiting for a throttled timer',async t=>{
   let started=false,total=5;const parts=[];
   const {capture}=await harness(t,async request=>{
