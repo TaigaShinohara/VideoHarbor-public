@@ -262,3 +262,47 @@ test('MP4 mux: real separate HLS and DASH H264/AAC fragments decode both tracks 
     }
   } finally {await rm(dir,{recursive:true,force:true});}
 });
+
+test('a shared late start is moved to zero without changing the audio/video offset',async()=>{
+  const bytes=await output([track('video',{time:3600000n}),track('audio',{time:172800960n})]);
+  const top=boxes(bytes),times=top.filter(entry=>entry.type==='moof').map(moof=>{
+    const traf=child(bytes,moof,'traf');return data(bytes).getBigUint64(child(bytes,traf,'tfdt').data+4);
+  });
+  assert.deepEqual(times,[0n,960n]);
+  // 100 ms of video; audio starts 20 ms later and lasts 100 ms.
+  assert.equal(data(bytes).getUint32(path(bytes,'moov','mvhd').data+16),120);
+});
+
+test('an edit pointing into the original timeline follows the new origin',async()=>{
+  const bytes=await output([track('video',{time:3600000n,edit:3600040})]);
+  const elst=path(bytes,'moov','trak','edts','elst');
+  assert.equal(data(bytes).getInt32(elst.data+12),40);
+});
+
+test('a small start offset leaves codec priming edits untouched',async()=>{
+  const bytes=await output([track('video',{time:30n,edit:40})]);
+  assert.equal(data(bytes).getInt32(path(bytes,'moov','trak','edts','elst').data+12),40);
+});
+
+test('roll sample groups are preserved while encryption sample groups are refused',async()=>{
+  const group=(name,kind)=>full(name,concat(ascii(kind),numbers(name==='sgpd' ? 2 : 0,name==='sgpd' ? 1 : 0,0)),0,name==='sgpd' ? 1 : 0);
+  const insert=(bytes,names,extra)=>{
+    // Append boxes to the innermost container and grow every ancestor.
+    const chain=[];let parent={data:0,end:bytes.length};
+    for(const name of names){parent=child(bytes,parent,name);chain.push(parent);}
+    const out=concat(bytes.subarray(0,parent.end),extra,bytes.subarray(parent.end));
+    for(const entry of chain)data(out).setUint32(entry.start,entry.size+extra.length);
+    return out;
+  };
+  const withGroups=kind=>{
+    const source=track('audio'),extra=concat(group('sgpd',kind),group('sbgp',kind));
+    source.init=insert(source.init,['moov','trak','mdia','minf','stbl'],extra);
+    let media=insert(source.segments[0],['moof','traf'],extra);
+    const trun=path(media,'moof','traf','trun');data(media).setInt32(trun.data+8,path(media,'moof').size+8);
+    source.segments=[media];return source;
+  };
+  const bytes=await output([withGroups('roll')]);
+  assert.ok(path(bytes,'moov','trak','mdia','minf','stbl','sgpd'));
+  assert.ok(path(bytes,'moof','traf','sbgp'));
+  assert.throws(()=>muxFragmentedMP4([withGroups('seig')]),/暗号化/);
+});

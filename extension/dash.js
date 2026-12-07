@@ -147,7 +147,11 @@ function segmentTimeline(timeline,scale,periodDuration,startNumber) {
       result.push({time,number,duration:d});time+=d;number++;
     }
   }
-  if(time<endpoint-1 || (result.length>1 && result.at(-1).time>=endpoint))throw fail('DASHの動画区間が再生時間と一致しません。');
+  // Encoders round segment and presentation lengths differently (audio frames in
+  // particular). Allow up to 100 ms, but never half a segment, so that a missing
+  // segment is still detected.
+  const tolerance=Math.max(1,Math.min(scale/10,result.at(-1).duration/2));
+  if(time<endpoint-tolerance || (result.length>1 && result.at(-1).time>=endpoint && time-endpoint>scale/10))throw fail('DASHの動画区間が再生時間と一致しません。');
   return result;
 }
 function template(value,representation,segment) {
@@ -166,7 +170,10 @@ function template(value,representation,segment) {
   if(rendered.includes('$'))throw fail('このDASHのURLテンプレートには対応していません。');
   return rendered.replaceAll('\u0000','$');
 }
-function buildTrack(candidate,periodDuration) {
+// Rejected candidates must not multiply the planning work: one MPD can offer a
+// thousand representations that each fail only after thousands of segments.
+const PLANNING_LIMIT = 10 * SEGMENT_LIMIT;
+function buildTrack(candidate,periodDuration,work) {
   const {type,representation,levels,base}=candidate,description=addressing(levels),attr=description.attrs;
   const timescale=integer(attr.timescale,{fallback:1,positive:true}),startNumber=integer(attr.startNumber,{fallback:1,positive:true});
   let timing;
@@ -177,18 +184,23 @@ function buildTrack(candidate,periodDuration) {
     timing=Array.from({length:count},(_,i)=>({time:i*d,number:startNumber+i,duration:d}));
     if(timing.some(entry=>!Number.isSafeInteger(entry.time) || !Number.isSafeInteger(entry.number)))throw fail('DASHの区間時刻が範囲外です。');
   }
+  work.segments+=timing?.length || 0;
   const variables={id:representation.attrs.id,bandwidth:representation.attrs.bandwidth};
   const segments=[];
   const keepURL=urlBudget();
-  const append=segment=>{keepURL(segment.url);segments.push(segment);};
+  const append=segment=>{work.segments++;keepURL(segment.url);segments.push(segment);};
   if(description.name==='SegmentTemplate') {
     if(!timing)throw fail('DASHの動画区間の長さを読み取れません。');
     if(attr.endNumber!==undefined && integer(attr.endNumber)<timing.at(-1).number)throw fail('DASHの最終区間が再生時間より前で終わっています。');
     if(attr.initialization)append({url:safeURL(template(attr.initialization,variables),base),init:true});
     else if(description.init)append({url:safeURL(description.init.attrs.sourceURL || '',base),...(description.init.attrs.range!==undefined ? {range:range(description.init.attrs.range)} : {}),init:true});
     else throw fail('DASHのMP4初期化データがありません。');
-    for(const entry of timing)append({url:safeURL(template(attr.media,variables,entry),base)});
-    if(new Set(segments.slice(1).map(segment=>segment.url)).size!==timing.length)throw fail('DASHの区間URLが重複しています。');
+    const seen=new Set();
+    for(const entry of timing) {
+      const url=safeURL(template(attr.media,variables,entry),base);
+      if(seen.has(url))throw fail('DASHの区間URLが重複しています。');
+      seen.add(url);append({url});
+    }
   } else {
     if(!description.init)throw fail('DASHのMP4初期化データがありません。');
     const urls=description.urls || [];if(!urls.length || urls.length>SEGMENT_LIMIT || (timing && timing.length!==urls.length))throw fail('DASHの動画区間の件数が不正です。');
@@ -247,7 +259,11 @@ export async function prepareDASH(url,fetchResource,{signal}={}) {
   if(!videos.length)throw fail('対応するMP4映像がDASH配信内にありません。');
   const firstSupported=list=>{
     let firstError;
-    for(const candidate of list)try{return buildTrack(candidate,seconds);}catch(error){if(error.code==='PLAN_URL_LIMIT')throw error;firstError ||= error;}
+    const work={segments:0};
+    for(const candidate of list) {
+      if(work.segments>=PLANNING_LIMIT)break;
+      try{return buildTrack(candidate,seconds,work);}catch(error){if(error.code==='PLAN_URL_LIMIT')throw error;firstError ||= error;}
+    }
     throw firstError || fail('対応するDASHの区間指定がありません。');
   };
   const videoTrack=firstSupported(videos);

@@ -144,3 +144,10 @@ test('YouTube hosts are unsupported for detection, saving, and tab or element re
   assert.ok(collector.includes(UNSUPPORTED_SITE_MESSAGE));
   assert.ok(recording.includes(UNSUPPORTED_SITE_MESSAGE));
 });
+
+test('truncated names never end with a space, a dot or half a surrogate pair',()=>{
+  const head='a'.repeat(89);
+  for(const tail of [' b','.b','😀'])assert.equal(sanitizePart(head+tail),head);
+  assert.equal(sanitizePart('. .name. '),'name');
+  assert.equal(sanitizePart('a'.repeat(88)+'😀'),'a'.repeat(88)+'😀');
+});

@@ -659,3 +659,53 @@ test('saving does not fetch or request permission for a YouTube host',async t=>{
   await assert.rejects(()=>h.saver.missing(['https://www.youtube.com/clip.mp4']),/対応していません/);
   assert.equal(h.calls.some(call=>call[0]==='fetch' || call[0]==='request' || call[0]==='download'),false);
 });
+
+function tsFetch(playlist,segments){
+  return async url=>{
+    const name=url.split('/').pop();
+    if(name.endsWith('.m3u8'))return new Response(playlist);
+    return new Response(segments[name]);
+  };
+}
+const tsPacket=fill=>{const bytes=new Uint8Array(188).fill(fill);bytes[0]=0x47;return bytes;};
+const tsItem={url:'https://cdn.test/list.m3u8',type:'hls'};
+const tsList='#EXTM3U\n#EXT-X-TARGETDURATION:2\n#EXTINF:2,\none.ts\n#EXTINF:2,\ntwo.ts\n#EXT-X-ENDLIST';
+
+for(const withoutDownloads of [false,true]) {
+  test(`a failed TS conversion keeps the data and saves the original without refetching (${withoutDownloads ? 'share' : 'download'})`,async t=>{
+    const remuxed=[];
+    const h=harness(t,{withoutDownloads,granted:['https://cdn.test/*'],fetch:tsFetch(tsList,{'one.ts':tsPacket(1),'two.ts':tsPacket(2)}),
+      processorFactory:()=>({async validate(bytes){return bytes;},async remux(bytes,options){remuxed.push(options);throw new Error('synthetic conversion failure');},close(){}})});
+    await h.saver.start(tsItem,'Title','mp4');
+    const failed=h.saver.status(tsItem.url);
+    assert.equal(failed.status,'interrupted');assert.match(failed.message,/元の形式/);
+    assert.equal(failed.blob.size,376);assert.equal(failed.outputFormat,'auto');
+    assert.deepEqual(remuxed[0].boundaries,[188]);
+    const fetched=h.calls.filter(call=>call[0]==='fetch').length;
+    // Choosing MP4 again never refetches: Chrome converts the retained data,
+    // while the share path hands over the retained original immediately.
+    await h.saver.start(tsItem,'Title','mp4');
+    assert.equal(remuxed.length,withoutDownloads ? 1 : 2);
+    if(!withoutDownloads)assert.deepEqual(remuxed[1].boundaries,[188]);
+    assert.ok(h.saver.status(tsItem.url).blob);
+    // The existing retained-media control saves the original.
+    await h.saver.retry(tsItem.url);
+    const saved=h.saver.status(tsItem.url);
+    assert.equal(saved.status,withoutDownloads ? 'ready' : 'complete');
+    if(!withoutDownloads)assert.match(h.calls.find(call=>call[0]==='download')[1].filename,/\.ts$/);
+    else assert.match(saved.downloadName,/\.ts$/);
+    assert.equal(h.calls.filter(call=>call[0]==='fetch').length,fetched);
+    assert.equal(h.saver.busy,false);
+  });
+}
+
+test('a protected page video is refused instead of being copied',async t=>{
+  const box=(name,...parts)=>{const size=8+parts.reduce((n,p)=>n+p.length,0),out=new Uint8Array(size);new DataView(out.buffer).setUint32(0,size);out.set([...name].map(c=>c.charCodeAt(0)),4);let at=8;for(const part of parts){out.set(part,at);at+=part.length;}return out;};
+  const stsd=box('stsd',new Uint8Array([0,0,0,0,0,0,0,1]),box('encv',new Uint8Array(78)));
+  const file=[box('ftyp',new Uint8Array(8)),box('moov',box('trak',box('mdia',box('minf',box('stbl',stsd))))),box('mdat',new Uint8Array(1))].flatMap(part=>[...part]);
+  const h=harness(t,{readBlob:async(url,offset)=>offset===-2 ? {released:true} : {size:file.length,mime:'video/mp4',bytes:offset<0 ? [] : file}});
+  await h.saver.start(blobItem,'Title');
+  const result=h.saver.status(blobItem.url);
+  assert.equal(result.status,'interrupted');assert.match(result.message,/暗号化/);assert.equal(result.blob,undefined);
+  assert.equal(h.calls.some(call=>call[0]==='download'),false);
+});
