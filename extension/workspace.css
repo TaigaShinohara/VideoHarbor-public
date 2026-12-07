@@ -208,53 +208,60 @@ button.small { min-height: 34px; padding: 6px 11px; font-size: .8rem; border-rad
 .saved-output > span { flex: 1 1 180px; min-width: 0; font-size: .8rem; }
 
 /* RECORD VIEW */
+.recording-active .recording-help { display: none; }
+@media (min-width: 761px) {
+  .shell:has(#record-view:not([hidden])) { padding-bottom: 12px; }
+  .shell:has(#record-view:not([hidden])) .tabs { margin-bottom: 12px; }
+  .shell:has(#record-view:not([hidden])) .section-heading { margin-bottom: 10px; }
+}
 .record-layout { display: grid; grid-template-columns: minmax(290px, 340px) minmax(0, 1fr); align-items: start; gap: 24px; }
 .record-layout:has(.record-settings[hidden]) { grid-template-columns: minmax(0, 1fr); }
 .record-layout:has(.record-settings[hidden]) .record-stage { width: 100%; max-width: 760px; margin: 0 auto; }
 .record-layout:has(.record-settings[hidden]) .preview-stage:has(#preview-placeholder:not([hidden])) { aspect-ratio: auto; min-height: 190px; }
 
-.record-settings { display: grid; gap: 18px; min-width: 0; border: 1px solid var(--line); border-radius: var(--radius-md); padding: 20px; background: var(--paper); box-shadow: var(--shadow-sm); }
+.record-settings { display: grid; gap: 10px; min-width: 0; border: 1px solid var(--line); border-radius: var(--radius-md); padding: 16px; background: var(--paper); box-shadow: var(--shadow-sm); }
 fieldset { min-width: 0; margin: 0; border: 0; padding: 0; }
-.options-legend { margin-bottom: 11px; padding: 0; color: var(--ink); font-size: .85rem; font-weight: 700; }
+.options-legend { margin-bottom: 8px; padding: 0; color: var(--ink); font-size: .85rem; font-weight: 700; }
 
 /* Visual Target Options (Tile UI) */
 .target-options { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
-.target-option { position: relative; display: block; min-width: 0; min-height: 104px; border: 1px solid var(--line); border-radius: 11px; background: var(--paper); cursor: pointer; transition: all 120ms ease; }
+.target-option { position: relative; display: block; min-width: 0; min-height: 76px; border: 1px solid var(--line); border-radius: 11px; background: var(--paper); cursor: pointer; transition: all 120ms ease; }
 .target-option:hover { border-color: var(--accent-line); background: var(--surface-hover); }
 .target-option:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
 .target-option:has(input:disabled) { opacity: .45; cursor: default; }
 .target-option input[type="radio"] { position: absolute; top: 12px; right: 10px; width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
-.target-card { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 14px 10px 12px; }
+.target-card { display: flex; flex-direction: column; align-items: flex-start; gap: 5px; padding: 10px 6px 8px; word-break: keep-all; }
 .target-icon { width: 26px; height: 26px; color: var(--accent); }
 .target-texts { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .target-texts strong { font-size: .78rem; color: var(--ink); font-weight: 650; }
-.target-sub { font-size: .68rem; color: var(--muted); }
 
 /* Video choice in recorder */
-.video-choice { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line-subtle); }
+.video-choice { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--line-subtle); }
 .video-choice select { width: 100%; min-width: 0; min-height: 38px; border: 1px solid var(--line); border-radius: 7px; padding: 6px 9px; background: var(--surface-subtle); color: var(--ink); font-size: .8rem; }
 .selected-video { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
-.selected-video .video-snapshot { width: 88px; height: 50px; object-fit: contain; }
+.selected-video .video-snapshot { width: 72px; height: 40px; object-fit: contain; }
 
 /* Audio switch */
-.audio-option { margin-top: 14px; padding: 12px; border: 1px solid var(--line-subtle); border-radius: var(--radius-sm); background: var(--surface-subtle); }
+.audio-option { margin-top: 10px; padding: 8px 12px; border: 1px solid var(--line-subtle); border-radius: var(--radius-sm); background: var(--surface-subtle); }
 .switch-label { display: flex; align-items: center; justify-content: space-between; gap: 8px; cursor: pointer; }
 .switch-title { display: flex; align-items: center; gap: 7px; color: var(--ink); font-size: .82rem; font-weight: 650; }
 .switch-title .icon { width: 18px; height: 18px; color: var(--accent); }
-.audio-hint { margin-top: 6px; font-size: .72rem; }
+.audio-hint { margin-top: 3px; font-size: .72rem; }
 
 input.switch { appearance: none; position: relative; width: 36px; height: 20px; border: 1px solid #9bb0a5; border-radius: 20px; background: #9bb0a5; transition: background-color 120ms ease; }
 input.switch::before { content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: white; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2); transition: transform 120ms ease; }
 input.switch:checked { border-color: var(--accent); background: var(--accent); }
 input.switch:checked::before { transform: translateX(16px); }
 
-.output-settings { margin-top: 14px; border-radius: var(--radius-sm); padding: 10px 12px; background: var(--surface-subtle); }
+.output-settings { margin-top: 8px; border-radius: var(--radius-sm); padding: 8px 12px; background: var(--surface-subtle); }
 .output-settings-body { display: grid; gap: 6px; padding-top: 8px; }
 .file-choice-area { display: grid; gap: 6px; margin-top: 10px; }
 .file-choice-area > button { width: 100%; }
 
 /* Start Area */
-.start-area { display: grid; gap: 10px; margin-top: 4px; }
+.start-area { position: sticky; bottom: 0; z-index: 2; display: grid; gap: 6px; padding: 6px 0 max(8px, env(safe-area-inset-bottom)); background: var(--paper); }
+/* Keep keyboard focus from landing underneath the pinned start button. */
+html:has(#record-view:not([hidden])) { scroll-padding-bottom: 130px; }
 .record-notices { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 6px; }
 .limit-note { color: var(--muted); font-size: .74rem; text-align: center; }
 .keep-open { display: flex; align-items: center; justify-content: center; gap: 5px; color: var(--ink); font-size: .73rem; }

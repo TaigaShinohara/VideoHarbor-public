@@ -465,22 +465,15 @@ export class OnboardingStateController {
     if (this.events.length > 100) this.events.shift();
   }
 
-  async initialize({autoOpen = false, forceOpen = false} = {}) {
+  async initialize({autoOpen = false, forceOpen = false, canOpen = () => true} = {}) {
     const saved = await this.storage.load();
     if (saved && typeof saved === 'object') {
       this.completedVersion = saved.completedVersion ?? null;
-      if (saved.answers && typeof saved.answers === 'object') {
-        this.answers = {
-          concern: typeof saved.answers.concern === 'string' ? saved.answers.concern : null,
-          tryAction: typeof saved.answers.tryAction === 'string' ? saved.answers.tryAction : null,
-        };
-      }
-      if (saved.lastPraiseIndices && typeof saved.lastPraiseIndices === 'object') {
-        this.praiseRotator = new PraiseRotator(saved.lastPraiseIndices);
-      }
     }
+    // Earlier versions also stored the answers; drop them from the device.
+    if (saved?.answers || saved?.lastPraiseIndices) await this._persist();
     const needsOnboarding = forceOpen || (autoOpen && shouldShowOnboarding(saved, this.version));
-    if (needsOnboarding) {
+    if (needsOnboarding && canOpen()) {
       this.open();
     } else {
       this._notify();
@@ -616,11 +609,12 @@ export class OnboardingStateController {
   }
 
   async _persist() {
-    await this.storage.save({
-      completedVersion: this.completedVersion,
-      answers: {...this.answers},
-      lastPraiseIndices: {...this.praiseRotator.lastIndexByGroup},
-    });
+    // Only the finished version is needed later. Answers stay in memory.
+    try {
+      await this.storage.save({completedVersion: this.completedVersion});
+    } catch {
+      // A failed write only means the guide may appear again; it must still close.
+    }
   }
 
   _clearTimer() {

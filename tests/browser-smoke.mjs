@@ -445,6 +445,14 @@ try {
     await manager.locator('#open-onboarding').click();
     assert.equal(await manager.locator('#onboarding').isVisible(),true,'onboarding opens from header button');
     assert.equal(await manager.locator('#onboarding-dots .window-dot').count(),5,'window dots show at most 5 dots');
+    assert.equal(await manager.evaluate(()=>document.querySelector('.shell').inert),true,'the page behind the guide is inert');
+    await manager.evaluate(()=>document.querySelector('#scan').focus());
+    assert.equal(await manager.evaluate(()=>document.activeElement.id==='scan'),false,'background controls cannot take focus');
+    await manager.evaluate(()=>document.activeElement?.blur());
+    await manager.keyboard.press('Escape');
+    await manager.locator('#onboarding').waitFor({state:'hidden'});
+    assert.equal(await manager.evaluate(()=>document.querySelector('.shell').inert),false,'closing the guide restores the page');
+    await manager.locator('#open-onboarding').click();
     const orderCheck=await manager.evaluate(()=>{
       const body=document.querySelector('#onboarding-body');
       const domOrder=[...body.children].map(el=>el.className || el.id);

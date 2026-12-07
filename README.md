@@ -3,11 +3,11 @@
 [![CI](https://github.com/TaigaShinohara/VideoHarbor-public/actions/workflows/ci.yml/badge.svg)](https://github.com/TaigaShinohara/VideoHarbor-public/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Manifest V3](https://img.shields.io/badge/Manifest-V3-success.svg)](extension/manifest.json)
-[![Platform](https://img.shields.io/badge/Platform-Chrome%20116%2B%20%7C%20iOS%20Safari%2015%2B-orange.svg)](docs/SAFARI-MOBILE.md)
+[![Platform](https://img.shields.io/badge/Platform-Chrome%20116%2B%20%7C%20Safari%20(simulator%20only)-orange.svg)](docs/SAFARI-MOBILE.md)
 
 [English](README_EN.md) | 日本語
 
-動画の直接保存と、選んだ動画だけ・タブ全体・画面・ウィンドウの録画を選べるオープンソースのブラウザ拡張機能（Chrome / Safari Web Extension対応）。
+動画の直接保存と、選んだ動画だけ・タブ全体・画面・ウィンドウの録画を選べるオープンソースのブラウザ拡張機能（Chrome。Safari Web Extensionへの変換はシミュレータ確認まで）。操作画面は日本語のみです。
 
 完全ローカル処理・外部通信ゼロ・ビルドステップ不要の軽量設計。HLS/DASHのMP4まとめ保存や、動画要素のみのWebM録画に対応しています。
 
@@ -18,9 +18,9 @@
 3. 通常のWebページを開き、拡張アイコンからVideoHarborを開きます。
 4. 「動画を保存」で候補ごとの「保存形式」を選んで保存します。録画する場合は「録画する」で設定を確認して明示的に開始します。
 
-## Safari (iOS 15+ / iPadOS / macOS) へ読み込む
+## Safari へ読み込む（実機は未確認）
 
-iOS Safari Web Extension としても動作します。変換・実機読み込み手順は [docs/SAFARI-MOBILE.md](docs/SAFARI-MOBILE.md) を参照してください。Web Share APIによる「写真」や「ファイル」への直接保存、セーフエリア・タッチ操作（最低44pxタップ領域）、Screen Wake Lock によるスリープ防止に対応しています。
+Safari Web Extension へ変換できます。確認はiOSシミュレータ（Safari）までで、物理のiPhone/iPad、macOSのSafari、iOS 15での動作は未確認です。変換・読み込み手順は [docs/SAFARI-MOBILE.md](docs/SAFARI-MOBILE.md) を参照してください。Web Share APIによる「写真」や「ファイル」への直接保存、セーフエリア・タッチ操作（最低44pxタップ領域）、Screen Wake Lock によるスリープ防止に対応しています。
 
 ビルド・APIキー・アカウント登録は不要です。実行時の外部ライブラリ・サーバーは使いません。
 
@@ -60,9 +60,9 @@ iOS Safari Web Extension としても動作します。変換・実機読み込�
 ## 権限とプライバシー
 
 - `activeTab` / `scripting`: 拡張アイコンを押したページのDOMを一時的に調べます。全サイト常時アクセスは要求しません。
-- optional host permissions: 別サイトの埋め込みやHLS取得に必要な場合だけ、画面に示した具体的な配信元サイトへのアクセスをChromeの確認で要求します。HTTP/HTTPS全体の宣言は実行時のサイト選択用で、全サイトの一括許可は要求しません。許可はChromeの拡張機能設定から解除できます。
+- optional host permissions: 別サイトの埋め込みやHLS取得に必要な場合だけ、画面に示した具体的な配信元サイトへのアクセスをChromeの確認で要求します。HTTP/HTTPS全体の宣言は実行時のサイト選択用で、全サイトの一括許可は要求しません。許可は自動では取り消されず残り、Chromeの拡張機能の詳細画面から解除できます。
 - `downloads`: 利用者が選んだメディアの保存と、当拡張が開始したdownload IDの状態確認。
-- `storage`: ページ候補と処理状況をChromeのsession storageに保持。作業タブを閉じると消去しますが、開始済みの一括保存は残りも継続し終了後に消去します。ブラウザ終了でも消去。
+- `storage`: ページ候補と処理状況をChromeのsession storageに保持。作業タブを閉じると消去しますが、開始済みの一括保存は残りも継続し終了後に消去します。ブラウザ終了でも消去。session storageがない環境（一部のSafari）ではlocal storageを使うため、ブラウザ終了だけでは消えないことがあります。初回ガイドを終えた版番号はlocal storageに残ります（回答は保存しません）。
 - `tabCapture`: 明示開始した元タブの映像・音声。画面共有はChrome標準pickerで対象を選びます。
 - 解析・テレメトリ・アカウント・クラウド送信なし。メディア取得時はその配信元への通信が発生します。公開用のプライバシーポリシーは [docs/PRIVACY_POLICY.md](docs/PRIVACY_POLICY.md) です。
 - 重いメディア検査・MP4結合・TS変換は同梱Workerで行い、保存停止で取得と解析を中断します。解析の待ち時間は1要求最大120秒です。Chromeが既に受理した保存は、実際の完了・中断を確認して表示します。
