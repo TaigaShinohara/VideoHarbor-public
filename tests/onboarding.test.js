@@ -256,3 +256,24 @@ test('selecting try-later on try-interaction finishes onboarding immediately', a
   assert.equal(completedPayload.recommended.view, 'record');
   assert.equal(shouldShowOnboarding(savedData, ONBOARDING_VERSION), false);
 });
+
+test('only the finished guide version is stored; earlier saved answers are removed and a recording blocks auto-open', async () => {
+  let saved = {completedVersion: ONBOARDING_VERSION, answers: {concern: 'privacy', tryAction: null}, lastPraiseIndices: {small: 1}};
+  const storage = {async load() { return saved; }, async save(value) { saved = value; }};
+  const controller = new OnboardingStateController({storage, env: {}});
+  await controller.initialize({autoOpen: true});
+  assert.deepEqual(saved, {completedVersion: ONBOARDING_VERSION});
+  controller.open();
+  await controller.skip();
+  assert.deepEqual(saved, {completedVersion: ONBOARDING_VERSION});
+
+  saved = null;
+  const busy = new OnboardingStateController({storage, env: {}});
+  await busy.initialize({autoOpen: true, canOpen: () => false});
+  assert.equal(busy.active, false);
+
+  const failing = new OnboardingStateController({env: {}, storage: {async load() { return null; }, async save() { throw new Error('quota'); }}});
+  await failing.initialize({autoOpen: true});
+  await failing.skip();
+  assert.equal(failing.active, false);
+});

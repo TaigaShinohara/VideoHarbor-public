@@ -15,7 +15,7 @@ For the privacy-policy field, use the GitHub URL of `docs/PRIVACY_POLICY.md` in 
 | 名前 / Name | VideoHarbor | VideoHarbor |
 | 概要（132字以内） / Summary | 見ている動画を保存したり、その動画・タブ・画面・ウィンドウを録画します。 | Save the video you are watching, or record that video, its tab, or a screen or window. |
 | カテゴリ案 / Suggested category | ワークフローと計画（Productivity） | Productivity |
-| 言語 / Language | 日本語を既定にする | Offer English as an additional language |
+| 言語 / Language | 日本語を既定にする | Offer an English listing; state that the interface is Japanese only |
 
 概要は `extension/_locales/ja/messages.json` と `extension/_locales/en/messages.json` の `extDescription` と同じ文です。
 
@@ -31,6 +31,8 @@ VideoHarbor は、今開いているページの動画を手元に残すため�
 - 録画: 選んだ動画だけ、元のタブ全体、または Chrome の共有ダイアログで選んだ画面・ウィンドウを WebM で録画します。マイクは使いません。
 - アイコンを押したページだけを調べます。すべてのサイトを常時読む権限はありません。
 
+操作画面の言語は日本語のみです。
+
 YouTube（youtube.com、そのサブドメイン、youtube-nocookie.com、youtu.be、youtubekids.com、googlevideo.com など）には対応していません。それらのページでは動画を検出せず、保存も、動画だけの録画も、そのタブの録画も始めません。画面・ウィンドウの録画だけは、共有する範囲を自分で選ぶ操作として使えます。
 
 開発者のサーバーへ動画や閲覧履歴を送る機能はありません。詳しくはリポジトリのプライバシーポリシーを見てください。
@@ -38,6 +40,8 @@ YouTube（youtube.com、そのサブドメイン、youtube-nocookie.com、youtu.
 保存してよい動画だけに使ってください。著作権や各サイトの利用条件は利用者の責任です。暗号化された動画やライブ配信の直接保存には対応していません。
 
 ### English
+
+**The extension's screens are in Japanese only.**
 
 VideoHarbor keeps a video the person is already watching. It has one purpose: save that video, or record its picture.
 
@@ -91,9 +95,9 @@ Writes the video the person chose as a Chrome download, and checks whether that 
 
 ### storage
 
-作業タブの候補と進行状況を、ブラウザの session storage に置くためです。同期ストレージは使いません。作業タブを閉じると候補は消し、ブラウザ終了でも session は消えます。
+作業タブの候補と進行状況をブラウザの session storage に置くためと、初回ガイドを終えた版番号を local storage に残すためです。同期ストレージは使いません。作業タブを閉じると候補は消し、ブラウザ終了でも session は消えます。版番号は拡張を削除するまで残ります。
 
-Keeps the open workspace's candidates and progress in session storage. Sync storage is not used. Candidates are removed when the workspace tab closes, and session storage is cleared when the browser quits.
+Keeps the open workspace's candidates and progress in session storage, and the finished first-run guide's version number in local storage. Sync storage is not used. Candidates are removed when the workspace tab closes, session storage is cleared when the browser quits, and the version number stays until the extension is removed.
 
 ### tabCapture
 
@@ -103,9 +107,9 @@ Records the picture and sound of the source tab only after the person chooses "t
 
 ### 任意のホスト権限 optional host permissions（`https://*/*` と `http://*/*`）
 
-インストール時には付与されません。別サイトの埋め込みを調べるとき、または分割された動画の配信元から取得するとき、画面に出した特定のサイトだけをブラウザが確認します。宣言が広く見えるのは、利用者が許可した個別のサイトを後から足せるようにするためです。拡張は「すべてのサイト」を一括では要求しません。許可は `chrome://extensions` から外せます。YouTube 系のホストは、許可ボタンの対象にしません。
+インストール時には付与されません。別サイトの埋め込みを調べるとき、または分割された動画の配信元から取得するとき、画面に出した特定のサイトだけをブラウザが確認します。宣言が広く見えるのは、利用者が許可した個別のサイトを後から足せるようにするためです。拡張は「すべてのサイト」を一括では要求しません。一度許可したサイトは自動では取り消されず、`chrome://extensions` の VideoHarbor の詳細から外すまで残ります。YouTube 系のホストは、許可ボタンの対象にしません。
 
-These are not granted at install. Chrome asks for one specific site only when the person wants an embed inspected, or when a split video must be fetched from the host shown on screen. The manifest pattern is broad so that a single approved origin can be added later. The extension never asks for every site in one grant. Permission can be removed at chrome://extensions. YouTube hosts are not offered for that grant.
+These are not granted at install. Chrome asks for one specific site only when the person wants an embed inspected, or when a split video must be fetched from the host shown on screen. The manifest pattern is broad so that a single approved origin can be added later. The extension never asks for every site in one grant. A granted site stays granted until the person removes it from the extension's details page at chrome://extensions. YouTube hosts are not offered for that grant.
 
 ## リモートコードはない / No remote code
 
@@ -129,13 +133,13 @@ Answer the dashboard privacy questions with the following understanding. Retenti
 - 「ウェブサイトのコンテンツ」は、保存または録画という単一の目的のため、利用者のブラウザの中だけで扱います。配信元への通信は、利用者が保存を指示した動画をその配信元から取るためのもので、開発者への転送ではありません。
 - 販売しない。単一の目的と関係ない利用をしない。信用力の判定や貸付に使わない。
 - アカウント、広告、位置情報、健康、金融、通信文、閲覧履歴の収集機能はありません。
-- 端末内に残るもの: session storage の作業情報（作業タブを閉じる、またはブラウザ終了で消える）、利用者が自分で保存したファイル、Chrome のダウンロード履歴。
+- 端末内に残るもの: session storage の作業情報（作業タブを閉じる、またはブラウザ終了で消える）、利用者が自分で保存したファイル、Chrome のダウンロード履歴、初回ガイドを終えた版番号（local storage）、利用者が追加で許可したサイトへのアクセス。
 
 - The developer does not collect user data. Videos, URLs, titles, recordings, and identifiers are not sent to a developer server.
 - Website content is handled only inside the person's browser, for the single purpose of saving or recording. A request to a media host fetches the video the person asked to save. It is not a transfer to the developer.
 - Data is not sold, not used for a purpose unrelated to the single purpose, and not used to judge creditworthiness or for lending.
 - There is no account, advertising, location, health, financial, message, or browsing-history collection feature.
-- What remains on the device: workspace notes in session storage (cleared when the workspace tab closes or the browser quits), files the person chose to save, and Chrome's download history.
+- What remains on the device: workspace notes in session storage (cleared when the workspace tab closes or the browser quits), files the person chose to save, Chrome's download history, the finished guide's version number (local storage), and any additional site access the person granted.
 
 ## 画像 / Images
 

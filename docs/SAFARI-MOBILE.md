@@ -1,6 +1,6 @@
 # VideoHarbor — iOS Safari Web Extension 運用ガイド
 
-VideoHarborをスマートフォン（iOS 15+を対象とするiPadOS / iOS、およびmacOS）のSafari上で動かすための仕様・導入手順です。利用できるAPIと確認済み環境は区別し、最新版の検証範囲は安定性検証記録を参照してください。
+VideoHarborをSafari Web Extensionへ変換して使うための仕様・導入手順です。**確認はiOSシミュレータまでで、物理のiPhone/iPad、macOSのSafari、iOS 15では未確認です。**以下の挙動と表は設計上の想定を含みます。利用できるAPIと確認済み環境は区別し、最新版の検証範囲は安定性検証記録を参照してください。
 
 ---
 
@@ -50,7 +50,7 @@ xcrun safari-web-extension-converter extension/ \
 
 ---
 
-## 3. iOS 実機での拡張機能の有効化
+## 3. iOS 実機での拡張機能の有効化（未確認の手順）
 
 1. iPhoneの **「設定」>「Safari」>「機能拡張」** を開きます。
 2. 一覧から **「VideoHarbor」** を選択し、**「機能拡張を許可」** をONにします。
@@ -66,8 +66,8 @@ xcrun safari-web-extension-converter extension/ \
 
 | 機能 | デスクトップ Chrome | iOS Safari (拡張) | 理由・代替策 |
 | :--- | :---: | :---: | :--- |
-| **動画検出（DOM/JSON-LD/リンク）** | ○ 完全対応 | ○ 完全対応 | 同一の検出エンジン（`collector.js`）で動作 |
-| **MP4直接保存** | ○ Chrome DL | ○ Web Share / DL | 写真・ファイルアプリへ直接保存可能 |
+| **動画検出（DOM/JSON-LD/リンク）** | ○ 対応 | △ シミュレータで合成ページのみ確認 | 同一の検出エンジン（`collector.js`）で動作 |
+| **MP4直接保存** | ○ Chrome DL | ○ Web Share / DL | 共有シートから写真・ファイルを選ぶ想定。実機未確認 |
 | **HLS / DASH の MP4結合保存** | ○ Worker結合 | ○ Worker結合 | Screen Wake Lock APIでスリープを防止 |
 | **動画要素のみの録画** | ○ captureStream | × API非対応 | WebKitの仕様制約。OS標準画面収録を案内 |
 | **タブ / 画面全体の録画** | ○ getDisplayMedia | × API非対応 | WebKitの仕様制約。コントロールセンターの画面収録を案内 |
@@ -79,6 +79,8 @@ xcrun safari-web-extension-converter extension/ \
 - downloads APIがない場合の直接取得は、具体的な配信元への許可が必要です。リダイレクト・不正な動画応答・容量超過は中断します。MP4/MOV/WebM/Ogg以外の直接取得は理由を示して中断します。OSの共有対応形式にも制約があります。
 - 準備済みファイルは1件に制限し、別候補の開始で勝手に破棄しません。共有後も保持枠を使用するため、保存先で内容を確認した後、明示的に破棄して次へ進んでください。詳しい検証範囲は [安定性検証記録](STABILITY-2026-11-04.md) を参照してください。
 
+- **作業情報の保存場所**:
+  `chrome.storage.session` がない場合、作業情報は `chrome.storage.local` に置くため、Safariを終了しただけでは消えないことがあります。
 - **フォアグラウンド処理**:
   iOS WebKitは、作業タブがバックグラウンドに回ると短時間でJS実行をサスペンド（停止）します。HLS等の結合処理中はタブを切り替えずに完了をお待ちください。
 - **メモリ上限**:

@@ -1,6 +1,6 @@
 # プライバシーポリシー / Privacy Policy
 
-最終更新 / Last updated: 2026-11-10
+最終更新 / Last updated: 2026-12-07
 
 VideoHarbor は、見ている動画を手元のブラウザで保存または録画するための拡張機能です。この文書が、Chrome ウェブストアのプライバシーポリシー欄に載せる文書です。
 
@@ -33,6 +33,8 @@ YouTube（youtube.com とそのサブドメイン、youtube-nocookie.com、youtu
 
 - 作業タブを開いているあいだ、ページの候補と処理状況をブラウザの session storage に置きます。クラウド同期の storage は使いません。作業タブを閉じると候補やタイトルは消します。ブラウザを終了したときも session storage は消えます。
 - 保存を開始したあとに作業タブを閉じた場合、終わっていない直接保存の完了確認に必要な最小限の情報だけを、その保存が終わるまで残すことがあります。
+- 初回ガイドを終えるかスキップすると、終えたガイドの版番号だけを端末内（`chrome.storage.local`、使えない環境ではブラウザの `localStorage`）に保存します。ガイドを自動で繰り返し表示しないためで、拡張を削除するまで残ります。ガイドで選んだ回答は保存しません（以前の版が保存した回答は、次に作業画面を開いたときに消します）。
+- Safari などで session storage が使えない環境では、上の作業情報を端末内の local storage に置きます。この場合、ブラウザを終了しただけでは消えないことがあります。
 - 利用者が自分で保存したファイルと、Chrome のダウンロード履歴は、拡張を閉じても残ります。拡張はそれらを自動では消しません。
 - 録画データは、保存が終わるまで作業タブのメモリ、または利用者が選んだファイルにあります。作業タブを閉じたりブラウザが落ちたりすると、未保存の録画は失われます。
 - サイトの Cookie やパスワードを、拡張が独自に読み出して保管することはありません。許可した配信元への取得は、ブラウザがもともと持っているログイン状態に従います。
@@ -41,6 +43,7 @@ YouTube（youtube.com とそのサブドメイン、youtube-nocookie.com、youtu
 
 - 拡張アイコンを押したページだけを、一時的に調べます。常時すべてのサイトを読む権限はありません。
 - 別サイトの埋め込みや分割配信を保存するときだけ、画面に出した特定のサイトへのアクセスをブラウザが確認します。YouTube 系のホストは許可の対象にしません。
+- 追加で許可したサイトへのアクセスは、作業タブやブラウザを閉じても残ります。拡張が自動で取り消すことはありません。解除するには `chrome://extensions` で VideoHarbor の「詳細」を開き、サイトへのアクセスの設定から外すか、拡張を削除してください。Safari では、Safari の機能拡張の設定から変更します。
 - ダウンロード権限は、利用者が選んだ動画の保存と、その保存の完了確認に使います。
 - タブの録画は、利用者が「元のタブ全体」を選んで開始したときだけです。YouTube のタブでは開始しません。
 - 画面・ウィンドウの録画は、Chrome 標準の共有ダイアログで対象を選んだときだけ始まります。マイクは使いません。
@@ -70,6 +73,8 @@ On YouTube (youtube.com and its subdomains, youtube-nocookie.com, youtu.be, yout
 
 - While a workspace tab is open, candidate information and progress are kept in the browser's session storage. Sync storage is not used. Closing the workspace tab clears candidates and titles. Quitting the browser clears session storage as well.
 - If a direct save has already started and the workspace tab is then closed, the smallest information needed to confirm that save may remain until the save finishes.
+- When the first-run guide is finished or skipped, only the version number of that guide is stored on the device (`chrome.storage.local`, or the browser's `localStorage` where that is unavailable). It stops the guide from opening again by itself and stays until the extension is removed. Answers chosen in the guide are not stored; answers saved by an earlier version are deleted the next time the workspace opens.
+- Where session storage is unavailable, as in some Safari versions, the workspace information above is kept in local storage on the device and may survive quitting the browser.
 - Files the person saved, and Chrome's download history, remain after the extension is closed. The extension does not delete them.
 - A recording stays in the workspace tab's memory, or in a file the person selected, until it is saved. Closing the tab or crashing the browser loses an unsaved recording.
 - The extension does not read or store site cookies or passwords on its own. A fetch to an origin the person allowed uses the browser's existing login state.
@@ -78,6 +83,7 @@ On YouTube (youtube.com and its subdomains, youtube-nocookie.com, youtu.be, yout
 
 - The extension inspects only the page where its icon was clicked, and only for that visit. It does not have permanent access to every site.
 - Access to a specific other site is requested only when the person chooses to save an embed or a split stream, and only after that site is shown on screen. YouTube hosts are not offered for that grant.
+- Access granted to an additional site stays after the workspace tab and the browser are closed. The extension does not revoke it by itself. To remove it, open chrome://extensions, choose "Details" for VideoHarbor and remove the site under site access, or remove the extension. In Safari, change it in Safari's extension settings.
 - The downloads permission saves the video the person chose and checks that this extension's download finished.
 - Tab recording starts only after the person chooses "the original tab" and presses start. It does not start on a YouTube tab.
 - Screen and window recording starts only after the person picks a surface in Chrome's sharing dialog. The microphone is not used.
