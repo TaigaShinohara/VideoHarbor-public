@@ -29,7 +29,8 @@ test('prepared source failure notifies listeners before recording has started',a
   });
   assert.equal(capture.audio,false);assert.match(capture.audioReason,/ミュート/);
   const events=[];capture.addEventListener('error',()=>events.push('error'));capture.addEventListener('stop',()=>events.push('stop'));
-  lost=true;await capture.poll();assert.deepEqual(events,['error','stop']);assert.equal(capture.available,false);
+  lost=true;await capture.poll();assert.deepEqual(events,[],'one lost reply is retried');
+  await eventually(()=>capture.stopped);assert.deepEqual(events,['error','stop']);assert.equal(capture.available,false);
 });
 
 test('prepared source ending normally notifies stop without pretending to start a recording',async t=>{
@@ -70,7 +71,7 @@ test('corrupt sequence or oversized messages terminate with a recoverable failur
     return base;
   });
   const events=[];capture.addEventListener('error',()=>events.push('error'));capture.addEventListener('stop',()=>events.push('stop'));
-  await capture.start();await capture.poll();assert.deepEqual(events,['error','stop']);assert.match(capture.failure,/順序または容量/);
+  await capture.start();await eventually(()=>capture.stopped);assert.deepEqual(events,['error','stop']);assert.match(capture.failure,/順序または容量/);
 });
 
 test('adapter preserves delivered data and reports an unexpected source disconnect',async t=>{
@@ -81,7 +82,7 @@ test('adapter preserves delivered data and reports an unexpected source disconne
     if(request.command==='poll'){if(lost)throw new Error('https://private.invalid/token');lost=true;return {...base,state:'recording',chunk:{sequence:1,size:4,base64:'c2FmZQ=='}};}
     return base;
   });
-  capture.addEventListener('dataavailable',event=>parts.push(event.data));await capture.start();await capture.poll();await capture.poll();
+  capture.addEventListener('dataavailable',event=>parts.push(event.data));await capture.start();await capture.poll();await eventually(()=>capture.stopped);
   assert.equal(await new Blob(parts).text(),'safe');assert.ok(capture.stopped);assert.doesNotMatch(capture.failure,/private|https/);
 });
 
@@ -143,4 +144,68 @@ test('real-click activation has a bounded wait for a frozen source frame',async 
   const pending=activateVideoCapture({tabId:10,reference:{...reference,documentId:'frozen',frameId:0}});
   assert.equal(calls,1);t.mock.timers.tick(5001);
   await assert.rejects(()=>pending,error=>error.name==='CaptureControlError'&&/応答しません/.test(error.message));
+});
+
+test('a poll or stop reply lost once is retried with the same ack and loses nothing',async t=>{
+  let stopped=false,polls=0,stops=0,acked=0;const acks=[],parts=[];
+  const {capture}=await harness(t,async request=>{
+    if(request.command==='close')return {closed:true};
+    if(request.command==='start')return {...base,state:'recording'};
+    if(request.command==='stop'){if(++stops===1)throw new Error('timeout');stopped=true;return {...base,state:'inactive'};}
+    if(request.command==='poll'){
+      if(!stopped)return {...base,state:request.ack||polls?'recording':'inactive'};
+      acks.push(request.ack);acked=request.ack;
+      if(++polls===1)throw new Error('timeout');
+      return acked<1?{...base,state:'inactive',chunk:{sequence:1,size:4,base64:'c2FmZQ=='}}:{...base,state:'inactive',done:true};
+    }
+    return base;
+  });
+  capture.addEventListener('dataavailable',event=>parts.push(event.data));
+  await capture.start();await capture.stop();await eventually(()=>capture.stopped);
+  assert.equal(stops,2);assert.deepEqual(acks.slice(0,2),[0,0]);
+  assert.equal(await new Blob(parts).text(),'safe');assert.equal(capture.failure,'');
+});
+
+test('retries are bounded and an error reported by the source is not retried',async t=>{
+  for(const [reply,expected] of [[()=>{throw new Error('timeout');},4],[()=>({error:'動画録画の接続が終了しました。'}),1]]) {
+    let polls=0,lost=false;
+    const {capture}=await harness(t,async request=>{
+      if(request.command==='close')return {closed:true};
+      if(request.command==='poll'&&lost){polls++;return reply();}
+      return base;
+    });
+    lost=true;await capture.poll();
+    for(let i=0;i<300&&!capture.stopped;i++)await sleep(10);
+    assert.ok(capture.stopped);assert.equal(polls,expected);
+  }
+});
+
+test('paced polls continue without any page timer',async t=>{
+  let started=false,polls=0;
+  const {capture}=await harness(t,async request=>{
+    if(request.command==='close')return {closed:true};
+    if(request.command==='start'){started=true;return {...base,state:'recording'};}
+    if(started&&request.command==='poll')return {...base,state:'recording',paced:true,done:++polls===6};
+    return base;
+  });
+  t.mock.timers.enable({apis:['setTimeout']});
+  await capture.start();
+  for(let i=0;i<100&&!capture.stopped;i++)await tick();
+  assert.equal(polls,6);assert.ok(capture.stopped);
+});
+
+test('queued blocks drain without waiting for a throttled timer',async t=>{
+  let started=false,total=5;const parts=[];
+  const {capture}=await harness(t,async request=>{
+    if(request.command==='close')return {closed:true};
+    if(request.command==='start'){started=true;return {...base,state:'recording'};}
+    if(started&&request.command==='poll')return request.ack<total
+      ?{...base,state:'recording',chunk:{sequence:request.ack+1,size:1,base64:'YQ=='}}:{...base,state:'recording',done:true};
+    return base;
+  });
+  t.mock.timers.enable({apis:['setTimeout']}); // Timers never fire, as in a hidden tab at worst.
+  capture.addEventListener('dataavailable',event=>parts.push(event.data));
+  await capture.start();
+  for(let i=0;i<100&&!capture.stopped;i++)await tick();
+  assert.equal(parts.length,total);assert.ok(capture.stopped);
 });
