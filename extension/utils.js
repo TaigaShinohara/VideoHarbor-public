@@ -3,7 +3,9 @@ import { outputName } from './filenames.js';
 export function sanitizePart(value, fallback = 'untitled') {
   const clean = String(value ?? '').normalize('NFKC')
     .replace(/[\x00-\x1f\x7f<>:"/\\|?*\u202a-\u202e\u2066-\u2069]/g, '_')
-    .replace(/\s+/g, ' ').replace(/^\.+|[. ]+$/g, '').trim().slice(0, 90);
+    .replace(/\s+/g, ' ').replace(/^[. ]+/, '').slice(0, 90)
+    // Trim after truncating: the cut can expose a dot, a space or half a surrogate pair.
+    .replace(/[\ud800-\udbff]$/, '').replace(/[. ]+$/, '');
   const safe = clean || fallback;
   return /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(safe) ? `_${safe}` : safe;
 }

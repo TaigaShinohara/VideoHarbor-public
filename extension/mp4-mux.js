@@ -1,6 +1,6 @@
 // Local, bounded remuxing of clear single-track fragmented MP4 streams.
-// Sample bytes and each track's media clock are preserved. No decoder or
-// transcoder is used. Offsets must be relative to their own moof (ISO BMFF/MSE).
+// Sample bytes and the timing between samples and tracks are preserved; the
+// shared start time is moved to zero. No decoder or transcoder is used. Offsets must be relative to their own moof (ISO BMFF/MSE).
 const LIMIT = 268435456;
 const fail = message => { throw new Error(`MP4を結合できません。${message}`); };
 const view = bytes => new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -61,7 +61,7 @@ function setDuration(bytes, at, version, value) {
   if (version) view(bytes).setBigUint64(at,value); else view(bytes).setUint32(at,Number(value));
 }
 function scale(value, from, to) { return (value * BigInt(to) + BigInt(from) / 2n) / BigInt(from); }
-function rescaleEdits(bytes, edts, from, to, budget) {
+function rescaleEdits(bytes, edts, from, to, shift, budget) {
   const list = children(bytes,edts,budget); allowed(list,['elst']);
   const elst = one(list,'elst'), {version} = full(bytes,elst,[0,1]);
   if (elst.end - elst.data < 8) fail('編集情報が途中で終わっています。');
@@ -70,11 +70,18 @@ function rescaleEdits(bytes, edts, from, to, budget) {
   const result = copy(bytes,edts), edits = [];
   for (let i=0;i<count;i++) {
     const at=elst.data+8+i*width, mediaAt=at+(version ? 8 : 4);
-    const mediaTime=version ? view(bytes).getBigInt64(mediaAt) : BigInt(view(bytes).getInt32(mediaAt));
+    let mediaTime=version ? view(bytes).getBigInt64(mediaAt) : BigInt(view(bytes).getInt32(mediaAt));
     const duration=uintDuration(bytes,at,version);
     if (mediaTime < -1n || view(bytes).getInt16(mediaAt+(version ? 8 : 4)) !== 1 || view(bytes).getInt16(mediaAt+(version ? 10 : 6)) !== 0) fail('等速再生以外の編集情報には対応していません。');
     const converted=scale(duration,from,to);
     setDuration(result,at-edts.start,version,converted);
+    // An edit that points into the original timeline moves with it (shift is
+    // non-zero only beyond 1 s). Codec priming and composition delays are
+    // already relative to the first sample and stay as they are.
+    if (shift && mediaTime >= shift) {
+      mediaTime -= shift;
+      if (version) view(result).setBigInt64(mediaAt-edts.start,mediaTime); else view(result).setInt32(mediaAt-edts.start,Number(mediaTime));
+    }
     edits.push({duration:converted,mediaTime});
   }
   return {bytes:result,edits};
@@ -122,11 +129,20 @@ function sampleDescription(bytes, stsd, type, budget) {
   if(config==='dac3' && configuration.end-configuration.data!==3)fail('AC-3の設定が不正です。');
   if(config==='dec3' && configuration.end-configuration.data<5)fail('E-AC-3の設定が不正です。');
 }
+// Sample groups (e.g. AAC 'roll' pre-roll) are kept as-is. The 'seig' group is
+// per-sample encryption and is refused.
+function sampleGroup(bytes, group) {
+  full(bytes,group,group.type==='sgpd' ? [0,1,2] : [0,1]);
+  if(group.end-group.data<12)fail('サンプルグループが途中で終わっています。');
+  if(typeAt(bytes,group.data+4)==='seig')fail('暗号化・保護されたMP4には対応していません。');
+}
+const GROUPS = new Set(['sgpd','sbgp']);
 function sampleTable(bytes, stbl, type, budget) {
   const list=children(bytes,stbl,budget);
-  allowed(list,['stsd','stts','stsc','stsz','stco','co64','stss','ctts']);
+  allowed(list,['stsd','stts','stsc','stsz','stco','co64','stss','ctts',...GROUPS]);
   sampleDescription(bytes,one(list,'stsd'),type,budget);
   for(const entry of list.filter(box=>box.type!=='stsd')) {
+    if(GROUPS.has(entry.type)){sampleGroup(bytes,entry);continue;}
     full(bytes,entry,entry.type==='ctts' ? [0,1] : [0]);
     exact(entry,entry.type==='stsz' ? 12 : 8);
     if(view(bytes).getUint32(entry.data+(entry.type==='stsz' ? 8 : 4))!==0)fail('初期化データに通常MP4のサンプルが含まれています。');
@@ -180,7 +196,8 @@ function tfhdInfo(bytes,tfhd,track) {
 function fragment(bytes,moof,mdats,track,budget) {
   const list=children(bytes,moof,budget);allowed(list,['mfhd','traf']);
   const mfhd=one(list,'mfhd');full(bytes,mfhd);exact(mfhd,8);
-  const traf=children(bytes,one(list,'traf'),budget);allowed(traf,['tfhd','tfdt','trun','sdtp']);
+  const traf=children(bytes,one(list,'traf'),budget);allowed(traf,['tfhd','tfdt','trun','sdtp',...GROUPS]);
+  for(const group of traf.filter(box=>GROUPS.has(box.type)))sampleGroup(bytes,group);
   const tfhd=one(traf,'tfhd'),defaults=tfhdInfo(bytes,tfhd,track),tfdt=one(traf,'tfdt'),dt=full(bytes,tfdt,[0,1]);exact(tfdt,dt.version ? 12 : 8);
   const time=dt.version ? view(bytes).getBigUint64(tfdt.data+4) : BigInt(view(bytes).getUint32(tfdt.data+4));
   if(time<track.end)fail('トラック内のfragmentが時間的に重複・逆行しています。');
@@ -230,7 +247,7 @@ function fragment(bytes,moof,mdats,track,budget) {
   for(const sdtp of traf.filter(box=>box.type==='sdtp')){full(bytes,sdtp);exact(sdtp,4+totalSamples);}
   track.end=time+duration;
   const rewritten=copy(bytes,moof);view(rewritten).setUint32(defaults.idAt-moof.start,track.id);
-  return {time,timescale:track.timescale,trackID:track.id,moof:rewritten,sequenceAt:mfhd.data+4-moof.start,
+  return {time,timescale:track.timescale,trackID:track.id,moof:rewritten,timeAt:tfdt.data+4-moof.start,timeVersion:dt.version,sequenceAt:mfhd.data+4-moof.start,
     tail:bytes.subarray(moof.end,mdats.at(-1).end)};
 }
 function trackFragments(track,budget) {
@@ -248,6 +265,24 @@ function trackFragments(track,budget) {
   }
   if(!track.fragments.length)fail('動画区間がありません。');
 }
+// Streams cut from a longer timeline start far from zero, which players report
+// as extra duration. Subtract the earliest track's start from every track (in
+// its own clock), so the offset between audio and video is unchanged.
+function rebase(tracks) {
+  let first=tracks[0];
+  for(const track of tracks)if(track.fragments[0].time*BigInt(first.timescale)<first.fragments[0].time*BigInt(track.timescale))first=track;
+  const origin=first.fragments[0].time;
+  for(const track of tracks) {
+    const shift=origin*BigInt(track.timescale)/BigInt(first.timescale);
+    track.shift=shift;
+    if(!shift)continue;
+    for(const fragment of track.fragments) {
+      fragment.time-=shift;
+      setDuration(fragment.moof,fragment.timeAt,fragment.timeVersion,fragment.time);
+    }
+    track.presentationEnd-=shift;
+  }
+}
 function mergedTrack(track,movieTimescale,budget) {
   const bytes=track.bytes,parts=[];track.edits=[];
   for(const child of track.trakChildren) {
@@ -256,7 +291,8 @@ function mergedTrack(track,movieTimescale,budget) {
       const at=child.data+(track.tk.version ? 28 : 20),duration=uintDuration(bytes,at,track.tk.version);
       setDuration(patched,at-child.start,track.tk.version,scale(duration,track.movie.timescale,movieTimescale));parts.push(patched);
     } else if(child.type==='edts') {
-      const edits=rescaleEdits(bytes,child,track.movie.timescale,movieTimescale,budget);track.edits=edits.edits;parts.push(edits.bytes);
+      const shift=track.shift>BigInt(track.timescale) ? track.shift : 0n;
+      const edits=rescaleEdits(bytes,child,track.movie.timescale,movieTimescale,shift,budget);track.edits=edits.edits;parts.push(edits.bytes);
     } else parts.push(bytes.subarray(child.start,child.end));
   }
   return box('trak',parts);
@@ -278,6 +314,7 @@ export function muxFragmentedMP4(tracks,{maxBytes=LIMIT}={}) {
   }
   const budget={boxes:0,samples:0},parsed=tracks.map((track,i)=>trackInit(track,i+1,budget));
   for(const track of parsed)trackFragments(track,budget);
+  rebase(parsed);
   const first=parsed[0],movieTimescale=first.movie.timescale,traks=parsed.map(track=>mergedTrack(track,movieTimescale,budget));
   const mvhd=copy(first.bytes,first.mvhd);let duration=0n;
   for(const track of parsed){const end=presentationDuration(track,movieTimescale);if(end>duration)duration=end;}

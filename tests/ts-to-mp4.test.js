@@ -120,3 +120,20 @@ test('TS->MP4: actual HLS AVC/AAC B-frames and video-only streams retain packet 
     }
   } finally {await rm(folder,{recursive:true,force:true});}
 });
+
+function independentSegments(){
+  // Two separately muxed segments: counters restart, timestamps continue.
+  const make=(start,withAudio)=>{const t=transport();t.add(0,pat(),true);t.add(4096,pmt({audio:false}),true);for(let i=0;i<3;i++)t.add(256,pes(annex(...(i===0 ? [sps(),pps()] : []),new Uint8Array([9,240]),slice(i===0),new Uint8Array([12,...new Array(400).fill(255),128])),{pts:start+3000+i*3000,dts:start+i*3000}));return t.result();};
+  const first=make(0),second=make(9000);return{bytes:concat(first,second),boundary:first.length,first};
+}
+
+test('TS->MP4: counters may restart at a segment boundary only',()=>{
+  const {bytes,boundary}=independentSegments();
+  assert.throws(()=>remuxTSToMP4(bytes),/欠落|重複/);
+  assert.ok(remuxTSToMP4(bytes,{boundaries:[boundary]}).size);
+  // A packet lost inside the second segment is still detected.
+  let at=boundary;while(!(((bytes[at+1]&31)<<8|bytes[at+2])===256&&!(bytes[at+1]&64)))at+=188;
+  const damaged=concat(bytes.subarray(0,at),bytes.subarray(at+188));
+  assert.throws(()=>remuxTSToMP4(damaged,{boundaries:[boundary]}),/欠落/);
+  for(const boundaries of [[1],[0],[boundary,boundary],[bytes.length],'x'])assert.throws(()=>remuxTSToMP4(bytes,{boundaries}),/区間の指定/);
+});

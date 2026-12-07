@@ -76,7 +76,7 @@ function timestamp(bytes,at,prefix) {
   return (bytes[at]&14)*536870912+bytes[at+1]*4194304+(bytes[at+2]&254)*16384+bytes[at+3]*128+(bytes[at+4]>>1);
 }
 function nearestClock(value,reference) {if(reference===undefined)return value;return value+Math.round((reference-value)/CLOCK_WRAP)*CLOCK_WRAP;}
-function demux(bytes,maxBytes) {
+function demux(bytes,maxBytes,boundaries) {
   let pmtPID,program,configuration,anchor,videoBytes=0,pesCount=0;
   const psi=new Map(),pending=new Map(),continuity=new Map(),lastClock=new Map();
   const video={type:'video',timescale:90000,samples:[]},audio={type:'audio',samples:[]};
@@ -157,7 +157,12 @@ function demux(bytes,maxBytes) {
     if(flags>=2){if(pes[8]<(flags===3 ? 10 : 5))fail('PESの時刻ヘッダーが短すぎます。');const rawPTS=timestamp(pes,9,flags===3 ? 3 : 2),rawDTS=flags===3 ? timestamp(pes,14,1) : rawPTS;dts=nearestClock(rawDTS,lastClock.get(pid)??anchor);pts=nearestClock(rawPTS,dts);anchor??=dts;lastClock.set(pid,dts);}
     (isVideo ? videoPES : audioPES)(pes.subarray(start,end),pts,dts);
   };
+  // Segments muxed independently restart their packet counters. A restart is
+  // accepted only on the first payload of a PID within a segment, and only when
+  // that packet starts a new unit; loss inside a segment is still detected.
+  let nextBoundary=0;const resumed=new Set();
   for(let at=0;at<bytes.length;at+=188) {
+    while(nextBoundary<boundaries.length&&at>=boundaries[nextBoundary]){nextBoundary++;resumed.clear();}
     const packet=bytes.subarray(at,at+188);
     if(packet[0]!==71||(packet[1]&128))fail('TSパケットが破損しています。');
     if(packet[3]&192)fail('スクランブル・暗号化されたTSは変換できません。');
@@ -166,7 +171,8 @@ function demux(bytes,maxBytes) {
     if(control&2){const length=packet[4];if(length>183||5+length>188)fail('TSの補助データが範囲外です。');if(length)discontinuity=Boolean(packet[5]&128);offset=5+length;}
     if(!(control&1)||offset===188)continue;
     if(pid===8191)continue;
-    const old=continuity.get(pid);
+    const restart=nextBoundary>0&&start&&!resumed.has(pid);resumed.add(pid);
+    const old=restart ? undefined : continuity.get(pid);
     if(old&&discontinuity)fail('途中で不連続になるTSは変換できません。');
     if(old&&cc===old.cc){if(same(packet,old.packet))continue;fail('TSパケット番号が重複しています。');}
     if(old&&cc!==((old.cc+1)&15))fail('TSパケットが欠落しています。');continuity.set(pid,{cc,packet});
@@ -219,9 +225,11 @@ function trackBox(track,id,origin,chunkOffset) {
   const minf=box('minf',video ? full('vmhd',new Uint8Array(8),1) : full('smhd',new Uint8Array(4)),dinf,box('stbl',...tables));
   return box('trak',tkhd,box('edts',full('elst',join([u32(edits.length/2),...edits]))),box('mdia',mdhd,hdlr,minf));
 }
-export function remuxTSToMP4(bytes,{maxBytes=LIMIT}={}) {
+export function remuxTSToMP4(bytes,{maxBytes=LIMIT,boundaries=[]}={}) {
   if(!(bytes instanceof Uint8Array)||!bytes.length||bytes.length%188||!Number.isSafeInteger(maxBytes)||maxBytes<1||maxBytes>LIMIT||bytes.length>maxBytes)fail('入力サイズが不正か容量上限を超えています。');
-  const tracks=demux(bytes,maxBytes),video=tracks[0],samples=video.samples;
+  // Byte offsets at which the second and later segments begin.
+  if(!Array.isArray(boundaries)||boundaries.length>10000||boundaries.some((at,i)=>!Number.isSafeInteger(at)||at%188||at<=(i ? boundaries[i-1] : 0)||at>=bytes.length))fail('区間の指定が不正です。');
+  const tracks=demux(bytes,maxBytes,boundaries),video=tracks[0],samples=video.samples;
   for(let i=0;i<samples.length;i++){const duration=i+1<samples.length ? samples[i+1].dts-samples[i].dts : Math.round(video.info.frameTicks || (i ? samples[i].dts-samples[i-1].dts : 0));if(!duration)fail('映像のフレーム時間を確定できません。');samples[i].duration=uint(duration);}
   video.presentationStart=samples.reduce((start,sample)=>Math.min(start,sample.pts),Infinity);
   let origin=video.presentationStart;

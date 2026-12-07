@@ -65,7 +65,8 @@ export class MediaSaver {
     validateOutputFormat(item,outputFormat);
     const previous=this.results.get(item.url);
     const held=this.retained();
-    if(held && (held[0]!==item.url || held[1].outputFormat!==outputFormat))throw new Error('準備済みの動画を保存・共有するか、明示的に破棄してから別の動画・形式を取得してください。');
+    // Data kept after a failed conversion may be saved as-is or converted again.
+    if(held && (held[0]!==item.url || (held[1].outputFormat!==outputFormat && !held[1].unconverted)))throw new Error('準備済みの動画を保存・共有するか、明示的に破棄してから別の動画・形式を取得してください。');
     if(previous?.blob && !chrome.downloads?.download) {
       this.busy=true;this.current=item.url;
       // Invoke shareFile immediately, before the first await, using the retained file.
@@ -89,7 +90,8 @@ export class MediaSaver {
   async run(item,title,permission,previous,outputFormat,operation) {
     let objectURL,blobToken;
     const sameFormat=previous?.outputFormat===outputFormat;
-    const result={...(sameFormat && previous?.blob ? {blob:previous.blob,extension:previous.extension} : {}),source:{type:item.type,mime:item.mime},status:'preparing',message:'動画の配信情報を確認しています。',bytesReceived:0,outputFormat,audioUnverified:sameFormat && Boolean(previous?.audioUnverified),
+    const reuse=Boolean(previous?.blob) && (sameFormat || Boolean(previous.unconverted));
+    const result={...(reuse ? {blob:previous.blob,extension:previous.extension,boundaries:previous.boundaries,unconverted:previous.unconverted} : {}),source:{type:item.type,mime:item.mime},status:'preparing',message:'動画の配信情報を確認しています。',bytesReceived:0,outputFormat,audioUnverified:(sameFormat || reuse) && Boolean(previous?.audioUnverified),
       downloadName:sameFormat && previous?.status!=='complete' ? previous?.downloadName : undefined};
     this.results.set(item.url,result);this.emit();
     try {
@@ -106,14 +108,14 @@ export class MediaSaver {
       if(!await operationWait(permission,{signal,timeout:60000}))throw new Error('配信元へのアクセスは許可されませんでした。もう一度「保存」から試せます。');
       const processor=()=>operation.processor ||= this.processorFactory({signal});
       signal.throwIfAborted();
-      let blob=sameFormat ? previous?.blob : null, extension=sameFormat ? previous?.extension : undefined;
+      let blob=reuse ? previous.blob : null, extension=reuse ? previous.extension : undefined,boundaries=result.boundaries;
       if(!blob && ['hls','dash'].includes(item.type)) {
         const plan=await (item.type==='hls' ? prepareHLS : prepareDASH)(item.url,this.fetchResource.bind(this),{signal});
         const missing=await this.missing((plan.tracks ? plan.tracks.flatMap(t=>t.segments) : plan.segments).map(s=>s.url));
         if(missing.length)throw new SitePermissionError(missing);
         result.audioUnverified=!plan.fromMaster;
         result.status='fetching';result.message=result.audioUnverified ? '単独のHLSリストを取得中。別配信の音声を判別できないため、音声を含まない場合があります。' : plan.tracks?.length===2 ? '映像と音声を取得して、MP4へまとめています。' : '分割された動画を取得しています。';this.emit();
-        blob=await assembleStream(plan,this.fetchResource.bind(this),{signal,processor:processor(),onProgress:progress=>{
+        blob=await assembleStream(plan,this.fetchResource.bind(this),{signal,processor:processor(),onBoundaries:value=>{boundaries=value;},onProgress:progress=>{
           if(this.operation===operation && !signal.aborted){Object.assign(result,progress);this.emit();}
         }});
         extension=plan.extension;
@@ -137,15 +139,32 @@ export class MediaSaver {
           parts.push(new Uint8Array(part.bytes));offset+=part.bytes.length;result.bytesReceived=offset;this.emit();
         }
         blob=new Blob(parts,{type:metadata.mime});
+        // Same protection check as a directly fetched MP4/MOV file.
+        if(['mp4','mov'].includes(extension)) {
+          const bytes=await processor().validate(new Uint8Array(await blob.arrayBuffer()),'mp4','protection',createMediaBudget());
+          signal.throwIfAborted();blob=new Blob([bytes],{type:metadata.mime});
+        }
       }
       signal.throwIfAborted();
       if(!blob)throw new Error('この配信方式にはまだ対応していません。');
-      if(outputFormat==='mp4' && extension==='ts') {
-        result.status='converting';result.message='映像と音声を保ってMP4へまとめ直しています。';this.emit();
-        const bytes=new Uint8Array(await blob.arrayBuffer());signal.throwIfAborted();
-        blob=await processor().remux(bytes);signal.throwIfAborted();extension='mp4';
+      if(outputFormat==='mp4' && extension!=='mp4') {
+        try {
+          if(extension!=='ts')throw new Error('この形式のMP4変換には未対応です。');
+          result.status='converting';result.message='映像と音声を保ってMP4へまとめ直しています。';this.emit();
+          const bytes=new Uint8Array(await blob.arrayBuffer());signal.throwIfAborted();
+          blob=await processor().remux(bytes,{boundaries});signal.throwIfAborted();extension='mp4';
+        } catch(error) {
+          if(signal.aborted)throw error;
+          // Keep what was fetched. The retained entry switches to the original
+          // format, so the existing retry control saves it without refetching.
+          Object.assign(result,{blob,extension,boundaries,unconverted:true,outputFormat:'auto',bytesReceived:blob.size,
+            downloadName:previous?.extension===extension && result.downloadName || outputName(extension)});
+          throw new Error(`MP4にできないため取得済みデータを保持しました。「元の形式」なら再取得せず保存できます。（${publicError(error)}）`);
+        }
       }
-      if(outputFormat==='mp4' && extension!=='mp4')throw new Error('この形式のMP4変換には未対応です。「元の形式」を選んでください。');
+      delete result.unconverted;delete result.boundaries;
+      // A saved original keeps accepting either format while it stays retained.
+      if(reuse && previous.unconverted && extension!=='mp4')Object.assign(result,{unconverted:true,boundaries});
       const downloadName=previous?.extension===extension ? result.downloadName : undefined;
       Object.assign(result,{blob,extension,downloadName:downloadName || outputName(extension),status:'saving',message:'ファイルへ保存しています。',bytesReceived:blob.size});this.emit();
       signal.throwIfAborted();

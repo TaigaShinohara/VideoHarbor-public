@@ -133,6 +133,14 @@ async function manifest(url, fetchResource, signal) {
 const COMMON_TAGS = new Set(['EXTM3U', 'EXT-X-VERSION', 'EXT-X-INDEPENDENT-SEGMENTS', 'EXT-X-START']);
 const MEDIA_TAGS = new Set(['EXTINF', 'EXT-X-TARGETDURATION', 'EXT-X-MEDIA-SEQUENCE', 'EXT-X-PLAYLIST-TYPE', 'EXT-X-ENDLIST', 'EXT-X-BYTERANGE', 'EXT-X-MAP', 'EXT-X-KEY', 'EXT-X-PROGRAM-DATE-TIME', 'EXT-X-DATERANGE', 'EXT-X-ALLOW-CACHE']);
 const MASTER_TAGS = new Set(['EXT-X-STREAM-INF', 'EXT-X-MEDIA', 'EXT-X-I-FRAME-STREAM-INF', 'EXT-X-SESSION-DATA']);
+// Informational tags: they never change which bytes make up the presentation.
+// Anything else unknown (e.g. GAP, I-FRAMES-ONLY, PART) is still refused.
+const IGNORED_TAGS = new Set(['EXT-X-BITRATE', 'EXT-X-CUE-OUT', 'EXT-X-CUE-OUT-CONT', 'EXT-X-CUE-IN', 'EXT-X-SCTE35', 'EXT-OATCLS-SCTE35', 'EXT-X-CONTENT-STEERING', 'EXT-X-IMAGE-STREAM-INF']);
+const VIDEO_CODEC = /^(?:avc[1-4]|hvc1|hev1|dvh1|dvhe|av01|vp0?[89]|mp4v|theora)(?:\.|$)/i;
+const AUDIO_CODEC = /^(?:mp4a|ac-3|ec-3|opus|flac|alac|vorbis|mp3|dts[cehl])(?:\.|$)/i;
+// Only a positive declaration makes a variant audio-only; unknown stays eligible.
+const audioOnly = attr => !attr.RESOLUTION && Boolean(attr.CODECS) && attr.CODECS.split(',').every(codec => AUDIO_CODEC.test(codec.trim()));
+const hasVideo = attr => Boolean(attr.RESOLUTION) || (attr.CODECS || '').split(',').some(codec => VIDEO_CODEC.test(codec.trim()));
 function tagOf(line) { return line.slice(1).split(':', 1)[0]; }
 function checkTags(lines) {
   for (const line of lines) {
@@ -140,10 +148,10 @@ function checkTags(lines) {
     const tag = tagOf(line);
     if (tag === 'EXT-X-SESSION-KEY') throw unsupported('暗号化されたHLS配信は保存できません。');
     if (tag === 'EXT-X-DISCONTINUITY' || tag === 'EXT-X-DISCONTINUITY-SEQUENCE') throw unsupported('途中で映像形式や時間軸が変わるHLS配信には未対応です。録画を試してください。');
-    if (!COMMON_TAGS.has(tag) && !MEDIA_TAGS.has(tag) && !MASTER_TAGS.has(tag)) throw unsupported('このHLS配信方式には未対応です。録画を試してください。');
+    if (!COMMON_TAGS.has(tag) && !MEDIA_TAGS.has(tag) && !MASTER_TAGS.has(tag) && !IGNORED_TAGS.has(tag)) throw unsupported('このHLS配信方式には未対応です。録画を試してください。');
   }
 }
-function parseMaster(lines, base) {
+function parseMaster(lines, base, needsVideo) {
   const groups = lines.filter(line => line.startsWith('#EXT-X-MEDIA:')).map(line => attributes(line.slice(13)));
   const variants = [];
   let pending;
@@ -170,10 +178,14 @@ function parseMaster(lines, base) {
     }
   }
   if (pending || !variants.length || variants.length > 500) throw error('HLSの画質リストを読み取れません。');
-  const eligible = variants.filter(variant => !variant.external);
+  // When the presentation has video, an audio-only variant is not a lower
+  // quality of it: saving one would silently drop the picture.
+  const video = needsVideo || variants.some(variant => hasVideo(variant.attributes)) || lines.some(line => line.startsWith('#EXT-X-I-FRAME-STREAM-INF:'));
+  const audioURLs = new Set(video ? groups.filter(group => group.TYPE === 'AUDIO' && group.URI && URL.canParse(group.URI, base)).map(group => new URL(group.URI, base).href) : []);
+  const eligible = variants.filter(variant => !variant.external && !(video && (audioOnly(variant.attributes) || audioURLs.has(variant.url))));
   if (!eligible.length) throw unsupported('この映像・字幕の別配信構成には未対応です。録画を試してください。');
   eligible.sort((a, b) => Number(b.attributes.BANDWIDTH) - Number(a.attributes.BANDWIDTH));
-  return eligible;
+  return { variants: eligible, video };
 }
 function parseMedia(lines, base) {
   if (!lines.includes('#EXT-X-ENDLIST')) throw unsupported('ライブ配信や未完了のHLSは保存できません。録画を試してください。');
@@ -219,7 +231,7 @@ function parseMedia(lines, base) {
 }
 export async function prepareHLS(url, fetchResource, { signal, _audio = false } = {}) {
   let fetched = 0;
-  const resolve = async (current, depth, ancestors, isAudio) => {
+  const resolve = async (current, depth, ancestors, isAudio, needsVideo) => {
     abort(signal);
     if (ancestors.has(current)) throw unsupported('HLS配信リストが循環しています。');
     if (depth >= DEPTH_LIMIT) throw unsupported('HLS配信リストの階層が深すぎます。');
@@ -236,12 +248,12 @@ export async function prepareHLS(url, fetchResource, { signal, _audio = false } 
       if (result.lines.some(line => MASTER_TAGS.has(tagOf(line)))) throw unsupported('通常の動画を含まないHLS配信リストです。');
       return {...parseMedia(result.lines, result.url), fromMaster:false};
     }
-    const variants = parseMaster(result.lines, result.url);
+    const { variants, video } = parseMaster(result.lines, result.url, needsVideo);
     let firstUnsupported;
     for (const variant of variants) {
       abort(signal);
       try {
-        const plan = await resolve(variant.url, depth + 1, path, isAudio);
+        const plan = await resolve(variant.url, depth + 1, path, isAudio, video);
         plan.fromMaster = true;
         // A nested master may give more specific metadata for the selected leaf.
         plan.bandwidth ??= Number(variant.attributes.BANDWIDTH);
@@ -255,7 +267,7 @@ export async function prepareHLS(url, fetchResource, { signal, _audio = false } 
         // TS plus separately packed AAC is a known unsupported combination; do
         // not request its audio when a lower self-contained variant can work.
         if (plan.extension !== 'mp4') throw unsupported('別音声HLSの合成はMP4配信に対応しています。TSやAACの別配信は録画を試してください。');
-        const audio = await resolve(variant.audioURL, depth + 1, path, true);
+        const audio = await resolve(variant.audioURL, depth + 1, path, true, false);
         if (audio.extension !== 'mp4' || audio.tracks) throw unsupported('別音声HLSの合成はMP4配信に対応しています。TSやAACの別配信は録画を試してください。');
         if (Math.abs(plan.duration - audio.duration) > 1) throw unsupported('映像と別音声の長さが一致しません。保存を中断しました。');
         const segments = [...plan.segments, ...audio.segments];
@@ -268,7 +280,7 @@ export async function prepareHLS(url, fetchResource, { signal, _audio = false } 
     }
     throw firstUnsupported || unsupported('対応するHLSの画質候補がありません。');
   };
-  return resolve(resourceURL(url), 0, new Set(), _audio);
+  return resolve(resourceURL(url), 0, new Set(), _audio, false);
 }
 
 export async function downloadHLSParts(plan, fetchResource, { signal, onProgress, maxBytes = DOWNLOAD_LIMIT,

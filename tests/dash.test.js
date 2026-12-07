@@ -170,3 +170,25 @@ test('DASH: expanded template and BaseURL plans stop at their incremental URL bu
   const repeated=xml.replace('media="$RepresentationID$-$Number$.m4s"','media="$RepresentationID$$RepresentationID$$RepresentationID$-$Number$.m4s"');
   await assert.rejects(plan(repeated).result,error=>error.code==='PLAN_URL_LIMIT','one template cannot create an oversized URL before validation');
 });
+
+const planned=(seconds,body)=>prepareDASH('https://media.test/a.mpd',async()=>new Response(`<MPD type="static" mediaPresentationDuration="PT${seconds}S"><Period><AdaptationSet contentType="video" mimeType="video/mp4">${body}</AdaptationSet></Period></MPD>`));
+const timed=timeline=>`<Representation id="v" bandwidth="1"><SegmentTemplate timescale="1000" initialization="i.mp4" media="$Number$.m4s"><SegmentTimeline>${timeline}</SegmentTimeline></SegmentTemplate></Representation>`;
+
+test('DASH: tens of milliseconds of rounding are accepted but a missing segment is not',async()=>{
+  for(const seconds of [8.021,8.09,7.95])assert.equal((await planned(seconds,timed('<S d="2000" r="3"/>'))).tracks[0].segments.length,5);
+  assert.equal((await planned(8,timed('<S d="2000" r="3"/><S d="21"/>'))).tracks[0].segments.length,6);
+  await assert.rejects(planned(8,timed('<S d="2000" r="2"/>')),/再生時間と一致/);
+  await assert.rejects(planned(8.5,timed('<S d="2000" r="3"/>')),/再生時間と一致/);
+  await assert.rejects(planned(8,timed('<S d="2000" r="4"/>')),/再生時間と一致/);
+  // With very short segments the allowance shrinks, so one missing is still seen.
+  await assert.rejects(planned(1,timed('<S d="100" r="8"/>')),/再生時間と一致/);
+});
+
+test('DASH: a thousand representations that fail late do not stall planning',async()=>{
+  const reps=Array.from({length:1000},(_,i)=>`<Representation id="${i}" bandwidth="1"/>`).join('');
+  const started=Date.now();
+  await assert.rejects(planned(5000,'<SegmentTemplate duration="1" initialization="i.mp4" media="s.m4s"/>'+reps),/区間URLが重複/);
+  // The same bound covers failures that only show at the last segment.
+  await assert.rejects(planned(5000,'<SegmentTemplate duration="1" endNumber="4999" initialization="i.mp4" media="$Number$.m4s"/>'+reps),/最終区間/);
+  assert.ok(Date.now()-started<20000,`planning took ${Date.now()-started} ms`);
+});
