@@ -1,6 +1,8 @@
 import {controlPageVideo} from './page-video-recording.js';
 
 const MAX_BLOCK_BYTES = 192 * 1024;
+// Re-sending the same ack is safe: the source repeats its pending block until acknowledged.
+const MAX_RETRIES = 3, RETRY_DELAY_MS = 500;
 const CONNECTION_ERROR = '元ページとの接続が終了しました。取得済みデータを保存できますが、再生できるか確認してください。';
 
 function safeMessage(error, fallback = CONNECTION_ERROR) {
@@ -17,7 +19,7 @@ class VideoCapture extends EventTarget {
     this.target = '選んだ動画'; this.reason = ''; this.audioReason = ''; this.ack = 0;
     this.closed = false; this.started = false; this.stopped = false; this.failure = '';
     this.chain = Promise.resolve(); this.timer = null; this.polling = false; this.nextDelay = null;
-    this.prepared = false; this.drainTimer = null;
+    this.prepared = false; this.drainTimer = null; this.failedPolls = 0;
   }
   request(command, extra = {}) {
     const task = this.chain.then(async () => {
@@ -28,7 +30,9 @@ class VideoCapture extends EventTarget {
         this.send('video-control', {command, reference: this.reference, token: this.token, ...extra}),
         new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(CONNECTION_ERROR)), 6000); }),
       ]).finally(() => clearTimeout(timer));
-      if (!response || response.error) throw new Error(safeMessage(response?.error));
+      // An error reported by the source itself is final; lost or late replies may be retried.
+      if (response?.error) throw Object.assign(new Error(safeMessage(response.error)), {definitive: true});
+      if (!response) throw new Error(CONNECTION_ERROR);
       return response;
     });
     this.chain = task.catch(() => {});
@@ -64,14 +68,24 @@ class VideoCapture extends EventTarget {
   schedule(delay = 150) {
     if (this.closed || this.stopped) return;
     if (this.polling) { this.nextDelay = Math.min(this.nextDelay ?? Infinity, delay); return; }
-    clearTimeout(this.timer);
+    clearTimeout(this.timer); this.timer = null;
+    // Hidden tabs run timers about once a second. Drain queued blocks without one so
+    // transfer is paced by messaging, not by throttling.
+    if (delay === 0) { queueMicrotask(() => void this.poll()); return; }
     this.timer = setTimeout(() => { this.timer = null; void this.poll(); }, delay);
   }
   async poll() {
     if (this.closed || this.stopped || this.polling) return;
     clearTimeout(this.timer); this.timer = null; this.polling = true; this.nextDelay = null;
     try {
-      const response = await this.request('poll', {ack: this.ack});
+      let response;
+      try { response = await this.request('poll', {ack: this.ack}); }
+      catch (error) {
+        if (error.definitive || ++this.failedPolls > MAX_RETRIES) throw error;
+        this.nextDelay ??= RETRY_DELAY_MS;
+        return;
+      }
+      this.failedPolls = 0;
       if (this.closed || this.stopped) return;
       // Deliver bytes before dispatching failures that can cause controller finalization.
       if (response.chunk) {
@@ -133,8 +147,13 @@ class VideoCapture extends EventTarget {
   async stop() {
     if (this.closed || this.stopped) return;
     this.beginDrain();
-    try { this.update(await this.request('stop')); this.schedule(0); }
-    catch (error) { if (!this.closed) this.fail(safeMessage(error), true); }
+    for (let attempt = 0; ; attempt++) {
+      try { this.update(await this.request('stop')); this.schedule(0); return; }
+      catch (error) {
+        if (this.closed || this.stopped) return;
+        if (error.definitive || attempt >= MAX_RETRIES) { this.fail(safeMessage(error), true); return; }
+      }
+    }
   }
   async close() {
     if (this.closed) return;

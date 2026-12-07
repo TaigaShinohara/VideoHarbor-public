@@ -31,7 +31,9 @@ export async function controlPageVideo(request) {
     if (request.command === 'prepare' && session && !session.closed) return {error: 'このページではすでに動画の録画を準備中か録画中です。停止してから再試行してください。'};
     const ref = request.reference, discovery = document.__videoHarborDiscovery;
     const video = discovery?.elements?.get(ref?.elementToken);
-    if (!ref || discovery?.token !== ref.frameToken || document.URL !== ref.documentURL
+    // The internal re-prepare at start is already bound to this document and element, so
+    // an in-page URL change (pushState, hash) since the first check is accepted.
+    if (!ref || discovery?.token !== ref.frameToken || (!request.sameDocument && document.URL !== ref.documentURL)
       || video?.tagName !== 'VIDEO' || !video.isConnected) {
       return {error: '選んだ動画が見つかりません。元ページで再スキャンしてください。'};
     }
@@ -171,8 +173,10 @@ export async function controlPageVideo(request) {
         else if (value.audio && (video.muted || video.volume === 0)) value.stop('', '元動画がミュートまたは音量0になったため停止しました。音声のある状態で選び直してください。');
       };
       listen(recorder, 'dataavailable', event => {
-        if (value.closed || !event.data?.size) return;
+        // After one block is refused, accepting a later smaller one would leave a hole.
+        if (value.closed || value.overflowed || !event.data?.size) return;
         if (event.data.size > MAX_CHUNK || value.queuedBytes + event.data.size > MAX_QUEUE) {
+          value.overflowed = true;
           value.stop('', '動画データの転送が追いつかないため停止しました。取得済みデータを確認してください。'); return;
         }
         value.queue.push({blob: event.data, offset: 0}); value.queuedBytes += event.data.size;
@@ -255,7 +259,7 @@ export async function controlPageVideo(request) {
           }
           const playPosition = value.video.currentTime;
           controlPageVideo({command:'prepare',token:value.token,reference:value.reference,
-            audio:value.audio,mimeType:value.recorder.mimeType}).then(prepared => {
+            audio:value.audio,mimeType:value.recorder.mimeType,sameDocument:true}).then(prepared => {
             const next = globalThis[key];
             if (failed) { cleanup(); throw new Error('動画の録画開始を中止しました。'); }
             if (prepared.error) throw new Error(prepared.error);
@@ -321,10 +325,14 @@ export async function controlPageVideo(request) {
     session.lastAck = ack; session.pending = null;
   } else if (ack !== session.lastAck) return {error: '動画データの順序を確認できませんでした。'};
   if (!session.pending && session.queue.length) {
-    const head = session.queue[0], data = new Uint8Array(await head.blob.slice(head.offset, head.offset + SLICE_BYTES).arrayBuffer());
+    const head = session.queue[0], offset = head.offset;
+    const data = new Uint8Array(await head.blob.slice(offset, offset + SLICE_BYTES).arrayBuffer());
     let text = '';
     for (let index = 0; index < data.length; index += 4096) text += String.fromCharCode(...data.subarray(index, index + 4096));
-    session.pending = {sequence: session.nextSequence++, size: data.byteLength, base64: btoa(text)};
+    // A late poll can overlap its retry: only the first may assign this position.
+    if (!session.pending && session.queue[0] === head && head.offset === offset) {
+      session.pending = {sequence: session.nextSequence++, size: data.byteLength, base64: btoa(text)};
+    }
   }
   return {...status(session), ...(session.pending ? {chunk: session.pending} : {})};
 }

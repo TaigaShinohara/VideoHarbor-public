@@ -473,3 +473,29 @@ test('final cleanup respects user playback resumed after an already-paused or en
     assert.equal(h.video.paused,false);assert.equal(h.video.pauseCalls,pauseCalls);
   });
 });
+
+test('after one block overflows the queue, later smaller blocks are refused so the file has no hole',async t=>{
+  const h=harness(t);await h.command('prepare');await h.command('start');
+  const MiB=1024*1024;
+  h.recorder.data(new Blob([new Uint8Array(4*MiB)]));
+  h.recorder.data(new Blob([new Uint8Array(3*MiB)]));
+  h.recorder.finalBlob=new Blob(['tail']);
+  h.recorder.data(new Blob([new Uint8Array(2*MiB)]));
+  h.recorder.data(new Blob(['small']));
+  await Promise.resolve();
+  assert.equal(h.session.queuedBytes,7*MiB);assert.equal(h.session.queue.length,2);
+});
+
+test('an in-page URL change between preparation and start does not reject the same video',async t=>{
+  const h=harness(t);h.video.paused=true;
+  await h.command('prepare');document.URL+='#chapter-2';
+  assert.equal((await h.command('start')).state,'recording');
+});
+
+test('overlapping polls assign each queued position only once',async t=>{
+  const h=harness(t);await h.command('prepare');await h.command('start');
+  h.recorder.data(new Blob(['abc']));
+  const [first,second]=await Promise.all([h.command('poll'),h.command('poll')]);
+  assert.equal(first.chunk.sequence,1);assert.equal(second.chunk.sequence,1);
+  assert.equal((await h.command('poll',{ack:1})).chunk,undefined);
+});

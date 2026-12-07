@@ -5,6 +5,8 @@ import { isUnsupportedSiteURL, UNSUPPORTED_SITE_MESSAGE } from './utils.js';
 const MEMORY_STOP_BYTES = 256 * 1024 * 1024;
 const WRITE_QUEUE_STOP_BYTES = 32 * 1024 * 1024;
 const MAX_ACTIVE_MS = 30 * 60 * 1000;
+// 500 ms apart: a download is reported as unknown only after about 10 seconds of failed lookups.
+const MAX_LOOKUP_FAILURES = 20;
 const BUSY_PHASES = new Set(['starting', 'awaiting-position-decision', 'awaiting-audio-decision', 'recording', 'paused', 'finalizing', 'saving']);
 
 function supportedMime() {
@@ -466,9 +468,11 @@ export class RecorderController {
       session.pendingBytes += blob.size;
       // MediaRecorder events do not await async handlers; a promise chain preserves file order.
       session.writeChain = session.writeChain.then(async () => {
-        if (!session.failure) await session.writable.write(blob);
+        // A capture-side failure must not drop data that was already delivered.
+        if (!session.writeFailed) await session.writable.write(blob);
       }).catch(() => {
-        session.failure ||= 'ファイルへの書き込みに失敗しました。';
+        session.writeFailed = true;
+        session.failure = 'ファイルへの書き込みに失敗しました。';
         void this._finish(session);
       }).finally(() => { session.pendingBytes -= blob.size; });
       if (session.pendingBytes >= WRITE_QUEUE_STOP_BYTES) {
@@ -569,9 +573,12 @@ export class RecorderController {
     try { await session.audioContext?.close(); } catch { /* Media tracks have already stopped. */ }
     session.audioContext = null;
     await session.writeChain;
+    let persisted = false;
     if (session.output === 'file') {
-      if (!session.failure) {
-        try { await session.writable.close(); session.writable = null; }
+      // Only a failed destination discards the file. After a capture failure keep what
+      // arrived; with no data at all, abort so a chosen existing file is not emptied.
+      if (!session.writeFailed && (!session.failure || session.bytes)) {
+        try { await session.writable.close(); session.writable = null; persisted = true; }
         catch { session.failure = 'ファイルの保存を確定できませんでした。'; }
       }
       if (session.writable) {
@@ -582,8 +589,8 @@ export class RecorderController {
     const result = {
       method: session.method, target: session.target, audio: session.audio, audioRequested: session.audioRequested, bytes: session.bytes,
       elapsed: this._elapsed(session), fileName: session.fileName, mime: session.mime,
-      saved: session.output === 'file' && !session.failure,
-      readHandle: session.output === 'file' && !session.failure ? session.outputHandle : null,
+      saved: persisted,
+      readHandle: persisted ? session.outputHandle : null,
       downloadId: null,
       blob: session.output === 'memory' && session.bytes
         ? new Blob(session.chunks, { type: session.mime }) : null,
@@ -596,7 +603,9 @@ export class RecorderController {
       this._phase = 'error';
       this._message = session.failure || '録画データを取得できませんでした。';
       this._message += session.output === 'file'
-        ? ' 不完全なファイルが残る場合があります。保存先を確認し、選び直してから録画してください。'
+        ? (persisted
+          ? ' 中断するまでに取得したデータはファイルへ保存しました。途中で切れている可能性があるため、再生して確認してください。'
+          : ' 録画内容は保存できていません。空や不完全なファイルが残る場合があります。保存先を確認し、選び直してから録画してください。')
         : result.blob ? ' 取得済みデータを保存できます。再生できるかは未確認です。' : '';
     } else {
       this._phase = result.saved ? 'saved' : 'ready';
@@ -680,7 +689,9 @@ export class RecorderController {
       this._phase = result.saved ? 'saved' : 'ready';
       this._message = cancellation(error)
         ? '保存をキャンセルしました。録画データは保持しています。'
-        : '保存できませんでした。録画データは保持しています。保存先を確認して再試行してください。';
+        : downloadId !== undefined && !terminal
+          ? '保存の完了を確認できませんでした。二重に保存しないよう、先にChromeのダウンロード履歴を確認してください。録画データは保持しています。'
+          : '保存できませんでした。録画データは保持しています。保存先を確認して再試行してください。';
       return false;
     } finally {
       if (downloadId === undefined || terminal) URL.revokeObjectURL(url);
@@ -693,6 +704,7 @@ export class RecorderController {
     return new Promise((resolve, reject) => {
       let finished = false;
       let checking = false;
+      let failures = 0;
       const finish = (value, error) => {
         if (finished) return;
         finished = true;
@@ -710,9 +722,10 @@ export class RecorderController {
         checking = true;
         try {
           const [item] = await chrome.downloads.search({ id });
+          failures = 0;
           if (!item) finish({ state: 'interrupted', error: 'DOWNLOAD_REMOVED' });
           else if (['complete', 'interrupted'].includes(item.state)) finish(item);
-        } catch (error) { finish(null, error); }
+        } catch (error) { if (++failures >= MAX_LOOKUP_FAILURES) finish(null, error); }
         finally { checking = false; }
       };
       const timer = setInterval(check, 500);

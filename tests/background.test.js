@@ -96,7 +96,7 @@ async function browser(t) {
   const persist = () => store.set('workspace:work', clone(state));
   persist();
   return {
-    state, store, tabs, downloads, requested, persist, scripts, shown, chrome, openWorkspace:module.openWorkspace,
+    state, store, tabs, messages, downloads, requested, persist, scripts, shown, chrome, openWorkspace:module.openWorkspace,
     setScriptResults(results) { scriptResults = results; },
     setDocumentResult(result) { documentResult = result; },
     failScript(error) { scriptError=error; },
@@ -688,4 +688,103 @@ test('a supported page still cannot save a YouTube media URL',async t=>{
   assert.equal(saved.ok,false);
   assert.match(saved.error,/このサイトには対応していません/);
   assert.deepEqual(h.requested,[]);
+});
+
+const recToken='00000000-0000-4000-8000-000000000001';
+const recRef={elementToken:'video-1',frameToken:'frame-1',documentURL:'https://source.test/',frameId:0,elementTag:'VIDEO'};
+
+test('an in-page URL change keeps a prepared video recording; preparation and blocked sites still check the URL',async t=>{
+  const h=await browser(t);h.state.videoElements=[recRef];h.persist();
+  h.setScriptResults([{frameId:0,result:{state:'recording'}}]);
+  assert.equal((await h.send({type:'capture',mode:'video'})).ok,true);
+  const control=command=>h.send({type:'video-control',command,token:recToken,reference:recRef});
+  assert.equal((await control('prepare')).ok,true);
+  h.tabs.get(1).url='https://source.test/#chapter-2';
+  for(const command of ['start','poll','stop'])assert.equal((await control(command)).ok,true,command);
+  assert.equal((await control('inspect')).ok,false);
+  h.tabs.get(1).url='https://www.youtube.com/watch?v=synthetic';
+  assert.equal((await control('poll')).ok,false);
+});
+
+test('a discarded workspace tab keeps its state but not its capture lock',async t=>{
+  const h=await browser(t);
+  Object.assign(h.tabs.get(100),{discarded:true,status:'unloaded'});delete h.tabs.get(100).url;
+  h.chrome.runtime.getContexts=async()=>[];
+  await h.openWorkspace({id:2,url:'https://second.test/',title:'Second'});
+  assert.equal(h.store.get('workspace:work').closed,undefined);
+
+  const other=await browser(t);
+  other.tabs.set(999,{id:999,discarded:true});
+  other.store.set('workspace:owner',{...other.state,id:'owner',workspaceTabId:999});
+  other.store.set('captureLock',{tabId:999,instance:'departed',sessionId:'owner',mode:'display'});
+  assert.equal((await other.send({type:'capture',mode:'display'})).ok,true);
+  assert.equal(other.store.has('workspace:owner'),true);
+});
+
+test('a script that never settles times out instead of stalling the shared queue',async t=>{
+  const h=await browser(t);
+  h.chrome.scripting.executeScript=()=>new Promise(()=>{});
+  const real=globalThis.setTimeout;
+  globalThis.setTimeout=(callback,delay,...args)=>real(callback,delay>=10000?5:delay,...args);
+  t.after(()=>{globalThis.setTimeout=real;});
+  const [scan,get]=await Promise.all([h.send({type:'scan'}),h.send({type:'get'})]);
+  assert.equal(scan.ok,false);assert.match(scan.error,/時間がかかりすぎた/);assert.equal(get.ok,true);
+});
+
+test('closed workspaces with a running download do not count toward the four-tab limit',async t=>{
+  const h=await browser(t);h.store.clear();
+  h.downloads.set(7,{id:7,state:'in_progress'});
+  for(let i=0;i<4;i++)h.store.set('workspace:closed'+i,{id:'closed'+i,closed:true,jobs:[{status:'in_progress',downloadId:7}]});
+  await h.openWorkspace({id:1,url:'https://source.test/',title:'Source'});
+});
+
+test('hello from a new workspace waits until its tab ID is stored',async t=>{
+  const h=await browser(t);h.store.clear();
+  let reply;
+  h.chrome.tabs.create=async({url})=>{
+    const id=new URL(url).searchParams.get('id');
+    reply=new Promise(resolve=>h.messages.emit({type:'hello',sessionId:id,instance:'new'},{id:'test',url,tab:{id:300}},resolve));
+    for(let i=0;i<5;i++)await nextTurn();
+    h.tabs.set(300,{id:300,url});return {id:300};
+  };
+  await h.openWorkspace({id:1,url:'https://source.test/',title:'Source'});
+  assert.equal((await reply).ok,true);
+});
+
+test('a very large scan is trimmed to fit session storage',async t=>{
+  const h=await browser(t),long='x'.repeat(20000);
+  const items=Array.from({length:500},(_,i)=>({url:`https://source.test/${i}.mp4?${long}`,source:'link'}));
+  h.setScriptResults([{frameId:0,result:{items,videoElements:[],frames:[],notices:[],frameToken:'f',documentURL:'https://source.test/'}}]);
+  const response=await h.send({type:'scan'});
+  assert.equal(response.ok,true,response.error);
+  const stored=h.store.get('workspace:work');
+  assert.ok(JSON.stringify(stored).length<2*1024*1024);
+  assert.ok(stored.items.length>0 && stored.items.length<500);
+  assert.equal(stored.scan.currentCount,stored.items.length);
+  assert.equal(stored.scan.omitted,500-stored.items.length);
+});
+
+test('without storage.session, restart and orphaned entries are removed from persistent storage',async t=>{
+  const h=await browser(t);
+  const startup=event();h.chrome.runtime.onStartup=startup;
+  h.chrome.storage={local:h.chrome.storage.session};
+  h.store.set('workspace:orphan',{...h.state,id:'orphan',workspaceTabId:555});
+  h.store.set('onboarding',{done:true});
+  await h.restartWorker();
+  await eventually(()=>!h.store.has('workspace:orphan'),'orphan is removed when the background starts');
+  assert.equal(h.store.has('workspace:work'),true);
+  h.store.set('workspace:old',{id:'old',closed:true,jobs:[{status:'queued',url:'https://source.test/private.mp4'}]});
+  h.store.set('captureLock',{tabId:555});
+  startup.emit();
+  await eventually(()=>!h.store.has('workspace:old') && !h.store.has('captureLock'),'browser startup removes old queues');
+  assert.equal(h.store.has('workspace:work'),true);assert.equal(h.store.has('onboarding'),true);
+});
+
+test('a replaced tab ID moves the workspace instead of leaving it to be treated as closed',async t=>{
+  const h=await browser(t);
+  const replaced=event();h.chrome.tabs.onReplaced=replaced;
+  await h.restartWorker();
+  h.store.set('captureLock',{tabId:100,instance:'departed'});
+  replaced.emit(101,100);
+  await eventually(()=>h.store.get('workspace:work')?.workspaceTabId===101 && !h.store.has('captureLock'),'the new ID is stored');
 });

@@ -970,3 +970,69 @@ test('a YouTube source tab does not start video or tab recording and still opens
   assert.ok(h.calls.includes('acquire:display'));
   await h.controller.stop();
 });
+
+test('a capture-side failure keeps the delivered data and closes the chosen file', async (t) => {
+  const destination = fileDestination('capture-failed.webm');
+  const h = harness(t, { picker: async () => destination.handle });
+  await h.controller.chooseFile();
+  await h.controller.start('display', false, 'file');
+  const recorder = h.latest();
+  recorder.chunk('head');
+  recorder.dispatchEvent(new Event('error'));
+  await h.controller.stop();
+  assert.equal(destination.calls.includes('abort'), false);
+  assert.equal(destination.calls.at(-1), 'close');
+  assert.equal(await (await h.controller.getResultFile()).text(), 'headfinal');
+  const snapshot = h.controller.snapshot();
+  assert.equal(snapshot.phase, 'error');
+  assert.equal(snapshot.resultSaved, true);
+  assert.match(snapshot.message, /ファイルへ保存しました/);
+  assert.doesNotMatch(snapshot.message, /保存できていません/);
+});
+
+test('a capture-side failure with no data aborts so the chosen file is not emptied', async (t) => {
+  const destination = fileDestination('empty.webm');
+  const h = harness(t, { picker: async () => destination.handle });
+  await h.controller.chooseFile();
+  await h.controller.start('display', false, 'file');
+  h.latest().stop = function () { this.state = 'inactive'; this.dispatchEvent(new Event('stop')); };
+  h.latest().dispatchEvent(new Event('error'));
+  await h.controller.stop();
+  assert.deepEqual(destination.calls, ['createWritable', 'abort']);
+  assert.equal(h.controller.snapshot().resultSaved, false);
+});
+
+async function savingRecording(t, search) {
+  const h = harness(t, { manualIntervals: true });
+  let downloads = 0;
+  h.downloads.download = async () => { downloads++; return 42; };
+  await h.controller.start('display', false, 'memory');
+  await h.controller.stop();
+  h.downloads.search = search;
+  return { h, downloads: () => downloads, saving: h.controller.save() };
+}
+
+test('one failed download lookup does not report a failed save', async (t) => {
+  let lookups = 0;
+  const { h, downloads, saving } = await savingRecording(t, async () => {
+    if (++lookups === 1) throw new Error('temporary');
+    return [{ id: 42, state: 'complete' }];
+  });
+  await tick();
+  assert.equal(h.controller.snapshot().phase, 'saving');
+  for (const listener of h.listeners) listener({ id: 42, state: { current: 'complete' } });
+  assert.equal(await saving, true);
+  assert.equal(downloads(), 1);
+});
+
+test('persistent lookup failures report an unconfirmed save and point to the download history', async (t) => {
+  const { h, saving } = await savingRecording(t, async () => { throw new Error('unavailable'); });
+  await tick();
+  for (let attempt = 0; attempt < 25; attempt++) {
+    for (const { callback, delay } of [...h.intervals.values()]) if (delay === 500) callback();
+    await tick();
+  }
+  assert.equal(await saving, false);
+  assert.match(h.controller.snapshot().message, /完了を確認できません.*ダウンロード履歴/);
+  assert.equal(h.controller.snapshot().resultReady, true);
+});

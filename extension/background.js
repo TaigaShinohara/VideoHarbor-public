@@ -7,6 +7,11 @@ import { allowedURL, downloadName, summarizeJobs, publicError, isUnsupportedSite
 import { operationWait } from './operation-wait.js';
 const KIND = 'videos';
 const PREFIX = 'workspace:';
+// An injected script in a frozen frame may never settle and would stall the shared queue.
+const SCRIPT_TIMEOUT_MS = 15000;
+// storage.session holds about 10 MB for all workspaces (at most four, plus closed queues).
+const DISCOVERY_BYTES = 1536 * 1024, HISTORY_BYTES = 256 * 1024;
+const byteLength = value => new TextEncoder().encode(JSON.stringify(value) ?? '').length;
 const sessionStore = (typeof chrome !== 'undefined' && chrome.storage?.session)
   ? chrome.storage.session
   : ((typeof chrome !== 'undefined' && chrome.storage?.local) || {
@@ -73,7 +78,9 @@ const save = state => {
     }
     const latest=new Map((state.history || []).map(job=>[job.url,job]));
     for(const job of state.jobs) latest.set(job.url,{...job});
-    state.history=[...latest.values()].slice(-500);
+    const history=[...latest.values()].slice(-500);
+    for(let size=byteLength(history);history.length && size>HISTORY_BYTES;) size-=byteLength(history.shift())+1;
+    state.history=history;
     return sessionStore.set({[PREFIX + id]:state});
   });
   writes.set(id,next);
@@ -108,8 +115,11 @@ async function closeWorkspace(state) {
   if(active(state)) await pump(state);
 }
 async function liveTab(id) { try { return await chrome.tabs.get(id); } catch { return null; } }
-async function workspaceURL(id) {
+const unloaded = tab => Boolean(tab?.discarded || tab?.status==='unloaded');
+async function workspaceURL(id, expected) {
   const tab=await liveTab(id);if(!tab)return null;
+  // A discarded tab has no document or context but is not closed.
+  if(unloaded(tab)) return tab.url || expected || null;
   // Chrome 116 may omit even this extension's tab URL without the tabs grant.
   // Its own extension contexts provide the identity without broader permission.
   if(typeof chrome.runtime.getContexts==='function') {
@@ -121,23 +131,29 @@ async function workspaceURL(id) {
   return tab.url || null;
 }
 
+// A new workspace page can say hello before its tab ID is stored.
+const opening = new Map();
 export async function openWorkspace(tab, options = {}) {
   return serial(async () => {
     const existing = await all();
     for (const state of existing) {
-      const managerURL=await workspaceURL(state.workspaceTabId);
-      if (managerURL !== chrome.runtime.getURL(`workspace.html?id=${state.id}`)) { await closeWorkspace(state); continue; }
+      const expected=chrome.runtime.getURL(`workspace.html?id=${state.id}`);
+      if (await workspaceURL(state.workspaceTabId, expected) !== expected) { await closeWorkspace(state); continue; }
       if (state.tabId === tab.id && state.url === tab.url) {
         await chrome.tabs.update(state.workspaceTabId, {active:true}); return state.id;
       }
     }
-    if ((await all()).length >= 4) throw new Error('作業タブは4つまでです。使い終わった作業タブを閉じてください。');
+    if ((await all()).filter(state=>!state.closed).length >= 4) throw new Error('作業タブは4つまでです。使い終わった作業タブを閉じてください。');
     const id = crypto.randomUUID();
     const state = {id, tabId:tab.id, url:tab.url || '', title:(tab.title || 'ページ').slice(0,160), items:[], previousItems:[], scan:{version:DISCOVERY_VERSION,sequence:0,at:null,currentCount:0,previousCount:0,omitted:0}, jobs:[], notices:[], scanned:false, ...(options.fromAction ? {fromAction:true} : {})};
     await save(state);
-    const manager = await chrome.tabs.create({url:chrome.runtime.getURL(`workspace.html?id=${id}`), active:true});
-    state.workspaceTabId = manager.id;
-    await save(state);
+    let opened;
+    opening.set(id, new Promise(resolve=>{opened=resolve;}));
+    try {
+      const manager = await chrome.tabs.create({url:chrome.runtime.getURL(`workspace.html?id=${id}`), active:true});
+      state.workspaceTabId = manager.id;
+      await save(state);
+    } finally { opening.delete(id); opened(); }
     return id;
   });
 }
@@ -149,6 +165,24 @@ chrome.action.onClicked.addListener(tab => {
   });
 });
 
+// Keep one scan within the session quota. Items arrive ordered by priority.
+function fitSnapshot(snapshot) {
+  if (byteLength(snapshot) <= DISCOVERY_BYTES) return snapshot;
+  const notices=[...snapshot.notices,'ページの情報量が多いため、一部の候補と出典を省略しました。'];
+  const trim=item=>item.occurrences?.length>4 ? {...item,occurrences:item.occurrences.slice(0,4)} : item;
+  const fitted={...snapshot,notices,previousItems:[],items:snapshot.items.map(trim)};
+  let size=byteLength({...fitted,items:[]}), count=0;
+  for (const item of fitted.items) {
+    size+=byteLength(item)+1;
+    if (size>DISCOVERY_BYTES) break;
+    count++;
+  }
+  const omitted=(snapshot.scan.omitted || 0)+fitted.items.length-count;
+  fitted.items=fitted.items.slice(0,count);
+  fitted.scan={...snapshot.scan,currentCount:count,previousCount:0,omitted};
+  return fitted;
+}
+const inject = (details, timeout=SCRIPT_TIMEOUT_MS) => operationWait(chrome.scripting.executeScript(details),{timeout});
 async function scan(state) {
   if (active(state)) throw new Error('保存処理が終わってから再スキャンしてください。');
   const tab = await liveTab(state.tabId);
@@ -167,8 +201,8 @@ async function scan(state) {
   }
   // Chrome injects only into frames for which activeTab or a site grant permits access.
   let results;
-  try { results = await chrome.scripting.executeScript({target:{tabId:state.tabId,allFrames:true},func:collect,args:[state.items.map(item=>item.url)]}); }
-  catch { results = await chrome.scripting.executeScript({target:{tabId:state.tabId},func:collect,args:[state.items.map(item=>item.url)]}); }
+  try { results = await inject({target:{tabId:state.tabId,allFrames:true},func:collect,args:[state.items.map(item=>item.url)]}); }
+  catch { results = await inject({target:{tabId:state.tabId},func:collect,args:[state.items.map(item=>item.url)]}); }
   const collected = results.filter(r=>r.result?.items);
   if (!collected.length) throw new Error('ページの動画を取得できませんでした。元ページからやり直してください。');
   const snapshot = discoverySnapshot(state,collected);
@@ -184,11 +218,11 @@ async function scan(state) {
   const top = collected.find(entry=>entry.frameId===0);
   if (!top?.result?.frameToken || !top.result.documentURL) throw new Error('元ページの取得情報を確認できません。再スキャンしてください。');
   let current;
-  try { [current]=await chrome.scripting.executeScript({target:{tabId:state.tabId,frameIds:[0]},func:inspectSourceDocument}); }
+  try { [current]=await inject({target:{tabId:state.tabId,frameIds:[0]},func:inspectSourceDocument}); }
   catch { throw new Error('元ページが更新されました。再スキャンしてください。'); }
   if (!current?.result || current.result.frameToken !== top.result.frameToken || current.result.documentURL !== top.result.documentURL
     || (top.documentId && current.documentId !== top.documentId)) throw new Error('元ページが更新されました。再スキャンしてください。');
-  Object.assign(state,snapshot);
+  Object.assign(state,fitSnapshot(snapshot));
   await save(state); return state;
 }
 async function refreshJob(job, closed=false) {
@@ -229,7 +263,7 @@ async function locate(state, ref) {
   if (!tab || tab.url!==state.url || !ref?.frameToken || !ref.elementToken || !ref.documentURL) throw new Error('元ページの出典が変わりました。再スキャンしてください。');
   const target={tabId:state.tabId,...(ref.documentId ? {documentIds:[ref.documentId]} : {frameIds:[ref.frameId || 0]})};
   let results;
-  try {results=await chrome.scripting.executeScript({target,func:locateSourceElement,args:[ref.frameToken,ref.elementToken,ref.documentURL]});}
+  try {results=await inject({target,func:locateSourceElement,args:[ref.frameToken,ref.elementToken,ref.documentURL]});}
   catch {throw new Error('元ページの出典が変わりました。再スキャンしてください。');}
   if (!results.some(result=>result.result?.found)) throw new Error('元ページにこの出典が見つかりません。再スキャンしてください。');
   await chrome.tabs.update(state.tabId,{active:true});
@@ -244,6 +278,7 @@ function videoReference(state, reference) {
   if (!match || match.elementTag !== 'VIDEO') throw new Error('選んだ動画が現在の一覧に見つかりません。再スキャンしてください。');
   return match;
 }
+const originOf = value => { try { return new URL(value).origin; } catch { return null; } };
 async function videoControl(state, message) {
   if (isUnsupportedSiteURL(state.url) || isUnsupportedSiteURL(message?.reference?.documentURL)) throw new Error(UNSUPPORTED_SITE_MESSAGE);
   if (!/^[a-f0-9-]{36}$/.test(message.token || '')
@@ -261,7 +296,11 @@ async function videoControl(state, message) {
     throw new Error('動画録画の接続が変わりました。元ページからやり直してください。');
   }
   const tab = await liveTab(state.tabId);
-  if (!tab || tab.url !== state.url) throw new Error('元ページが閉じられたか移動しました。取得済みの動画を確認してください。');
+  // Once prepared, the document and element identify the source: pushState or a hash
+  // change keeps recording. Another origin is a real navigation, and a replaced
+  // document of the same origin rejects the injection below.
+  const moved = ['inspect','prepare'].includes(message.command) ? tab?.url !== state.url : originOf(tab?.url) !== originOf(state.url);
+  if (!tab || moved) throw new Error('元ページが閉じられたか移動しました。取得済みの動画を確認してください。');
   if (isUnsupportedSiteURL(tab.url)) throw new Error(UNSUPPORTED_SITE_MESSAGE);
   const target = {tabId:state.tabId,...(ref.documentId ? {documentIds:[ref.documentId]} : {frameIds:[ref.frameId || 0]})};
   const request = {command:message.command,token:message.token,reference:ref,
@@ -305,7 +344,8 @@ async function pump(state) {
 async function claim(state, instance, mode, wantStream = true) {
   if (KIND !== 'videos') throw new Error('未対応の操作です。');
   const current = (await sessionStore.get('captureLock')).captureLock;
-  const ownerURL=current && await workspaceURL(current.tabId);
+  // A discarded owner page no longer runs a recorder, although its workspace stays.
+  const ownerURL=current && !unloaded(await liveTab(current.tabId)) && await workspaceURL(current.tabId);
   const ownerState=current && (current.sessionId ? await load(current.sessionId) : (await all()).find(state=>state.workspaceTabId===current.tabId));
   const ownerLive=ownerState && !ownerState.closed && ownerState.workspaceTabId===current.tabId && ownerURL===chrome.runtime.getURL(`workspace.html?id=${ownerState.id}`);
   if(current && !ownerLive) await sessionStore.remove('captureLock');
@@ -330,7 +370,7 @@ chrome.runtime.onMessage.addListener((message,sender,respond) => {
   if (!sender.url?.startsWith(chrome.runtime.getURL('workspace.html')) || sender.id !== chrome.runtime.id) return;
   const schedule=['capture','hello','release','video-control'].includes(message.type) ? captureSerial
     : message.type==='blob-read' ? task=>Promise.resolve().then(task) : serial;
-  schedule(async () => {
+  const run = () => schedule(async () => {
     const state = await load(message.sessionId);
     if (!state || state.closed || sender.tab?.id !== state.workspaceTabId) throw new Error('作業情報が見つかりません。元ページから拡張を押し直してください。');
     switch(message.type) {
@@ -410,7 +450,9 @@ chrome.runtime.onMessage.addListener((message,sender,respond) => {
       }
       default: throw new Error('未対応の操作です。');
     }
-  }).then(data=>respond({ok:true,data}),error=>respond({ok:false,error:publicError(error)}));
+  });
+  const pending = opening.get(message.sessionId);
+  (pending ? pending.then(run) : run()).then(data=>respond({ok:true,data}),error=>respond({ok:false,error:publicError(error)}));
   return true;
 });
 // Register listeners at worker startup; storage keeps download IDs across suspension.
@@ -428,3 +470,34 @@ chrome.tabs.onRemoved.addListener(tabId => {
     for(const state of await closed) if(active(state)) await pump(state);
   }).catch(()=>{});
 });
+// Discarding or prerendering can give a tab a new ID without closing it.
+chrome.tabs.onReplaced?.addListener((addedTabId, removedTabId) => {
+  serial(async()=> {
+    for(const state of await all()) {
+      if(state.closed || (state.workspaceTabId!==removedTabId && state.tabId!==removedTabId)) continue;
+      if(state.workspaceTabId===removedTabId) state.workspaceTabId=addedTabId;
+      if(state.tabId===removedTabId) state.tabId=addedTabId;
+      await save(state);
+    }
+    const lock = (await sessionStore.get('captureLock')).captureLock;
+    if(lock?.tabId === removedTabId) await sessionStore.remove('captureLock');
+  }).catch(()=>{});
+});
+// Without storage.session (Safari) the fallback survives restarts, including page URLs
+// and titles. Remove what no live workspace owns; a new browser session keeps no queue.
+if (typeof chrome !== 'undefined' && !chrome.storage?.session && chrome.storage?.local) {
+  const purge = restarted => serial(async()=> {
+    for(const state of await all()) {
+      const expected=chrome.runtime.getURL(`workspace.html?id=${state.id}`);
+      try {
+        if(!state.closed && await workspaceURL(state.workspaceTabId,expected)===expected) continue;
+      } catch { continue; } // Still loading: it is in use.
+      if(restarted) { knownStates.delete(state.id); await sessionStore.remove(PREFIX + state.id); }
+      else if(!state.closed) await closeWorkspace(state);
+    }
+    if(restarted) await sessionStore.remove('captureLock');
+  }).catch(()=>{});
+  chrome.runtime.onStartup?.addListener(()=>purge(true));
+  chrome.runtime.onInstalled?.addListener(()=>purge(true));
+  purge(false);
+}
