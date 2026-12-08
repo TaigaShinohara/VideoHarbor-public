@@ -174,7 +174,13 @@ function fitSnapshot(snapshot) {
   if (byteLength(snapshot) <= DISCOVERY_BYTES) return snapshot;
   const notices=[...snapshot.notices,'ページの情報量が多いため、一部の候補と出典を省略しました。'];
   const trim=item=>item.occurrences?.length>4 ? {...item,occurrences:item.occurrences.slice(0,4)} : item;
-  const fitted={...snapshot,notices,previousItems:[],items:snapshot.items.map(trim)};
+  const within=(list=[],budget)=>{
+    let used=2, count=0;
+    for (const entry of list) { used+=byteLength(entry)+1; if (used>budget) break; count++; }
+    return list.slice(0,count);
+  };
+  const fitted={...snapshot,notices,previousItems:[],items:snapshot.items.map(trim),
+    videoElements:within(snapshot.videoElements,DISCOVERY_BYTES/4),frames:within(snapshot.frames,DISCOVERY_BYTES/8)};
   let size=byteLength({...fitted,items:[]}), count=0;
   for (const item of fitted.items) {
     size+=byteLength(item)+1;

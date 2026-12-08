@@ -389,3 +389,16 @@ test('HLS binary validation: CENC signalled only inside the MP4 is refused',()=>
   }
   assert.throws(()=>validateMediaSegment(concat(box('moof',box('traf',box('senc',new Uint8Array(8)))),box('mdat')),'mp4',false),/暗号化/);
 });
+
+test('HLS: a silent server ends the save and releases the response', async () => {
+  const plan = {extension:'ts',segments:[{url:'https://media.test/one.ts'}]};
+  let cancelled = false;
+  await assert.rejects(downloadHLSParts(plan, async () => new Response(new ReadableStream({cancel() { cancelled = true; }})), {idleTimeout:20}), /時間がかかりすぎた/);
+  assert.equal(cancelled, true);
+  await assert.rejects(prepareHLS(base, () => new Promise(() => {}), {idleTimeout:20}), /時間がかかりすぎた/);
+});
+
+test('HLS: scrambled TS packets are refused even without a key tag', () => {
+  const bytes = new Uint8Array(376); bytes[0] = bytes[188] = 0x47; bytes[191] = 0xd0;
+  assert.throws(() => validateMediaSegment(bytes, 'ts'), /暗号化/);
+});

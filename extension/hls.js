@@ -1,6 +1,7 @@
 // Bounded HLS VOD planning and fetching. Separate fMP4 tracks are handed to
 // stream-assembly.js. No decryption, transcoding or playback capture. RFC 8216.
 import {createMediaBudget,validateMediaSegment} from './media-validation.js';
+import {IDLE_TIMEOUT,operationWait,responseWithin} from './operation-wait.js';
 const MANIFEST_LIMIT = 1024 * 1024;
 const SEGMENT_LIMIT = 5000;
 const DEPTH_LIMIT = 5;
@@ -88,7 +89,9 @@ function checkResponse(response, range) {
     throw cause;
   }
 }
-async function readBytes(response, maxBytes, signal, onChunk) {
+async function readBytes(response, maxBytes, signal, onChunk, timeout = IDLE_TIMEOUT) {
+  // Stopped between the headers and the first read: release the connection too.
+  if (signal?.aborted) void response.body?.cancel().catch(() => {});
   abort(signal);
   const reader = response.body?.getReader();
   if (!reader) throw error('配信データを読み取れません。');
@@ -101,7 +104,7 @@ async function readBytes(response, maxBytes, signal, onChunk) {
     if (declared && /^\d+$/.test(declared) && Number(declared) > maxBytes) throw error('保存データが容量上限を超えます。録画または元ファイル保存を試してください。');
     while (true) {
       abort(signal);
-      const { value, done } = await reader.read();
+      const { value, done } = await operationWait(reader.read(), { signal, timeout });
       abort(signal);
       if (done) break;
       if (!(value instanceof Uint8Array)) throw error('配信データの形式が不正です。');
@@ -119,11 +122,11 @@ async function readBytes(response, maxBytes, signal, onChunk) {
     throw cause;
   } finally { signal?.removeEventListener('abort', cancel); reader.releaseLock(); }
 }
-async function manifest(url, fetchResource, signal) {
+async function manifest(url, fetchResource, signal, timeout) {
   abort(signal);
-  const response = await fetchResource(url, { signal });
+  const response = await responseWithin(fetchResource, url, { signal }, timeout);
   checkResponse(response);
-  const bytes = await readBytes(response, MANIFEST_LIMIT, signal);
+  const bytes = await readBytes(response, MANIFEST_LIMIT, signal, undefined, timeout);
   let text;
   try { text = new TextDecoder('utf-8', { fatal: true }).decode(bytes); } catch { throw error('HLSの文字コードを読み取れません。'); }
   const lines = text.replace(/^\uFEFF/, '').split(/\r?\n/).map(line => line.trim()).filter(Boolean);
@@ -229,7 +232,7 @@ function parseMedia(lines, base) {
   if (pendingDuration !== undefined || pendingRange !== undefined || !segments.some(segment => !segment.init)) throw error('HLSの動画区間が空か途中で終わっています。');
   return { segments, extension: map ? 'mp4' : 'ts', mime: map ? 'video/mp4' : 'video/mp2t', duration, playlistURL: base };
 }
-export async function prepareHLS(url, fetchResource, { signal, _audio = false } = {}) {
+export async function prepareHLS(url, fetchResource, { signal, idleTimeout = IDLE_TIMEOUT, _audio = false } = {}) {
   let fetched = 0;
   const resolve = async (current, depth, ancestors, isAudio, needsVideo) => {
     abort(signal);
@@ -237,7 +240,7 @@ export async function prepareHLS(url, fetchResource, { signal, _audio = false } 
     if (depth >= DEPTH_LIMIT) throw unsupported('HLS配信リストの階層が深すぎます。');
     // A branching master cannot turn a bounded depth into unbounded network work.
     if (++fetched > 64) throw error('HLS配信リストの確認数が多すぎます（最大64件）。');
-    const result = await manifest(current, fetchResource, signal);
+    const result = await manifest(current, fetchResource, signal, idleTimeout);
     if (ancestors.has(result.url)) throw unsupported('HLS配信リストが循環しています。');
     const path = new Set(ancestors); path.add(current); path.add(result.url);
     checkTags(result.lines);
@@ -284,7 +287,7 @@ export async function prepareHLS(url, fetchResource, { signal, _audio = false } 
 }
 
 export async function downloadHLSParts(plan, fetchResource, { signal, onProgress, maxBytes = DOWNLOAD_LIMIT,
-  structureBudget=createMediaBudget(),validateSegment=validateMediaSegment } = {}) {
+  structureBudget=createMediaBudget(),validateSegment=validateMediaSegment,idleTimeout=IDLE_TIMEOUT } = {}) {
   if (!Number.isSafeInteger(maxBytes) || maxBytes < 1 || maxBytes > DOWNLOAD_LIMIT) throw error('HLS保存の容量上限が不正です。');
   if (!['ts', 'mp4'].includes(plan?.extension) || !Array.isArray(plan.segments) || !plan.segments.length || plan.segments.length > SEGMENT_LIMIT + 1) throw error('HLSの保存計画が不正です。');
   if (plan.extension === 'mp4' && (!plan.segments[0].init || plan.segments.slice(1).some(segment => segment.init))) throw error('MP4の初期化データが不正です。');
@@ -295,12 +298,12 @@ export async function downloadHLSParts(plan, fetchResource, { signal, onProgress
     abort(signal);
     const url = resourceURL(segment.url);
     if (segment.range && (!Number.isSafeInteger(segment.range.start) || !Number.isSafeInteger(segment.range.end) || segment.range.start < 0 || segment.range.end < segment.range.start)) throw error('HLSの部分取得範囲が不正です。');
-    const response = await fetchResource(url, { signal, ...(segment.range ? { range: segment.range } : {}) });
+    const response = await responseWithin(fetchResource, url, { signal, ...(segment.range ? { range: segment.range } : {}) }, idleTimeout);
     checkResponse(response, segment.range);
     const bytes = await readBytes(response, maxBytes - bytesReceived, signal, count => {
       bytesReceived += count;
       onProgress?.({ bytesReceived, completed, total: plan.segments.length });
-    });
+    }, idleTimeout);
     if (segment.range && bytes.length !== segment.range.end - segment.range.start + 1) throw error('部分取得した動画データの長さが一致しません。');
     const checked=await validateSegment(bytes,plan.extension,segment.init,structureBudget);
     abort(signal);

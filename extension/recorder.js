@@ -577,7 +577,7 @@ export class RecorderController {
     if (session.output === 'file') {
       // Only a failed destination discards the file. After a capture failure keep what
       // arrived; with no data at all, abort so a chosen existing file is not emptied.
-      if (!session.writeFailed && (!session.failure || session.bytes)) {
+      if (!session.writeFailed && session.bytes) {
         try { await session.writable.close(); session.writable = null; persisted = true; }
         catch { session.failure = 'ファイルの保存を確定できませんでした。'; }
       }

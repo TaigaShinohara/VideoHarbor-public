@@ -1,5 +1,6 @@
 // Static, unencrypted ISO-BMFF DASH planning without runtime dependencies.
 // URL/timeline semantics: https://dashif.org/Guidelines-TimingModel/
+import {IDLE_TIMEOUT,operationWait,responseWithin} from './operation-wait.js';
 const MANIFEST_LIMIT = 1048576, SEGMENT_LIMIT = 5000;
 const fail = message => new Error(message);
 // Count expanded URLs before appending: a short template must not multiply a
@@ -126,7 +127,9 @@ function range(value) {
   const match=/^(\d+)-(\d+)$/.exec(value);if(!match)throw fail('DASHの部分取得範囲が不正です。');
   const start=integer(match[1]),end=integer(match[2]);if(end<start)throw fail('DASHの部分取得範囲が不正です。');return {start,end};
 }
-function segmentTimeline(timeline,scale,periodDuration,startNumber) {
+// 266.266 s * 30000 is 7987980.000000001: rounding noise is not another segment.
+const segmentCount = (span,duration) => Math.ceil(span/duration-1e-6);
+function segmentTimeline(timeline,scale,periodDuration,startNumber,work) {
   const entries=children(timeline,'S');if(!entries.length || entries.length>SEGMENT_LIMIT || timeline.children.some(node=>node.name!=='S'))throw fail('DASHの区間時刻が空か大きすぎます。');
   const result=[];let time=0,number=startNumber;
   const endpoint=periodDuration*scale;
@@ -139,9 +142,11 @@ function segmentTimeline(timeline,scale,periodDuration,startNumber) {
     if(repeat===-1) {
       const next=entries[i+1],limit=next ? integer(next.attrs.t) : endpoint;
       if(limit<=t || (next && (limit-t)%d!==0))throw fail('DASHの繰り返し区間が整列していません。');
-      count=Math.ceil((limit-t)/d);
+      count=segmentCount(limit-t,d);
     }
     if(result.length+count>SEGMENT_LIMIT)throw fail('DASHの動画区間が多すぎます（最大5000区間）。');
+    // Counted while generating, so a candidate rejected afterwards still costs.
+    work.segments+=count;
     for(let n=0;n<count;n++) {
       if(!Number.isSafeInteger(time+d) || !Number.isSafeInteger(number))throw fail('DASHの区間時刻が範囲外です。');
       result.push({time,number,duration:d});time+=d;number++;
@@ -177,14 +182,14 @@ function buildTrack(candidate,periodDuration,work) {
   const {type,representation,levels,base}=candidate,description=addressing(levels),attr=description.attrs;
   const timescale=integer(attr.timescale,{fallback:1,positive:true}),startNumber=integer(attr.startNumber,{fallback:1,positive:true});
   let timing;
-  if(description.timeline)timing=segmentTimeline(description.timeline,timescale,periodDuration,startNumber);
+  if(description.timeline)timing=segmentTimeline(description.timeline,timescale,periodDuration,startNumber,work);
   else if(attr.duration!==undefined) {
-    const d=integer(attr.duration,{positive:true}),count=Math.ceil(periodDuration*timescale/d);
+    const d=integer(attr.duration,{positive:true}),count=segmentCount(periodDuration*timescale,d);
     if(!Number.isSafeInteger(count) || count<1 || count>SEGMENT_LIMIT)throw fail('DASHの動画区間が多すぎます（最大5000区間）。');
     timing=Array.from({length:count},(_,i)=>({time:i*d,number:startNumber+i,duration:d}));
     if(timing.some(entry=>!Number.isSafeInteger(entry.time) || !Number.isSafeInteger(entry.number)))throw fail('DASHの区間時刻が範囲外です。');
   }
-  work.segments+=timing?.length || 0;
+  if(!description.timeline)work.segments+=timing?.length || 0;
   const variables={id:representation.attrs.id,bandwidth:representation.attrs.bandwidth};
   const segments=[];
   const keepURL=urlBudget();
@@ -213,8 +218,10 @@ function buildTrack(candidate,periodDuration,work) {
   }
   return {type,segments,bandwidth:Number(representation.attrs.bandwidth || 0),...(candidate.language ? {language:candidate.language} : {})};
 }
-async function readManifest(url,fetchResource,signal) {
-  abort(signal);const response=await fetchResource(url,{signal});abort(signal);
+async function readManifest(url,fetchResource,signal,timeout) {
+  abort(signal);const response=await responseWithin(fetchResource,url,{signal},timeout);
+  if(signal?.aborted)void response.body?.cancel().catch(()=>{});
+  abort(signal);
   if(!response?.ok)throw fail(`DASH配信元から取得できません（HTTP ${Number(response?.status) || 'エラー'}）。`);
   if(response.status===206)throw fail('DASH配信リストの一部だけが返されました。保存を中断しました。');
   if(/^(text\/html|application\/(?:json|xhtml\+xml))/i.test(response.headers.get('content-type') || ''))throw fail('動画ではない応答が返されました。サイトの認証やアクセス制限を確認してください。');
@@ -223,7 +230,7 @@ async function readManifest(url,fetchResource,signal) {
   const parts=[];let size=0;
   const cancel=()=>{reader.cancel().catch(()=>{});};signal?.addEventListener('abort',cancel,{once:true});
   try {
-    while(true){abort(signal);const {value,done}=await reader.read();abort(signal);if(done)break;
+    while(true){abort(signal);const {value,done}=await operationWait(reader.read(),{signal,timeout});abort(signal);if(done)break;
       if(!(value instanceof Uint8Array))throw fail('DASH配信データの形式が不正です。');size+=value.byteLength;if(size>MANIFEST_LIMIT)throw fail('DASH配信リストが大きすぎます（最大1 MiB）。');parts.push(value);}
   } catch(error){await reader.cancel().catch(()=>{});throw error;}
   finally {signal?.removeEventListener('abort',cancel);reader.releaseLock();}
@@ -231,8 +238,8 @@ async function readManifest(url,fetchResource,signal) {
   let text;try{text=new TextDecoder('utf-8',{fatal:true}).decode(bytes);}catch{throw fail('DASH配信リストの文字コードを読み取れません。');}
   return {mpd:parseXML(text),url:response.url ? safeURL(response.url) : url};
 }
-export async function prepareDASH(url,fetchResource,{signal}={}) {
-  const {mpd,url:manifestURL}=await readManifest(safeURL(url),fetchResource,signal);
+export async function prepareDASH(url,fetchResource,{signal,idleTimeout=IDLE_TIMEOUT}={}) {
+  const {mpd,url:manifestURL}=await readManifest(safeURL(url),fetchResource,signal,idleTimeout);
   if(mpd.attrs.type && mpd.attrs.type!=='static')throw fail('ライブDASH配信には未対応です。録画を試してください。');
   const inspect=node=>{if(node.name==='ContentProtection')throw fail('暗号化・DRM保護されたDASHは保存できません。');for(const child of node.children)inspect(child);};inspect(mpd);
   const periods=children(mpd,'Period');if(periods.length!==1)throw fail('複数Periodを含むDASHには未対応です。録画を試してください。');
