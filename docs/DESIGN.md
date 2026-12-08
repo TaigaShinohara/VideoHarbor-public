@@ -35,6 +35,8 @@
 
 Chrome Web Storeは、YouTube動画のダウンロードを助ける拡張の例を却下理由に挙げている。元タブのURLが YouTube 系のホスト（youtube.com とそのサブドメイン、youtube-nocookie.com、youtu.be、youtubekids.com、youtube.googleapis.com、youtubei.googleapis.com、googlevideo.com）のときは、ページを調べず、保存も、動画要素の録画も、元タブの録画も始めない。画面には「このサイトには対応していません / This site is not supported」と出す。画面・ウィンドウの録画は、利用者が共有ダイアログで対象を選ぶ今までの動作のまま残す。埋め込み先や配信URLがこれらのホストのときも、候補にせず、許可も求めず、取得しない。権限は増やさない。
 
+元タブの録画中は、そのタブの移動を監視する。移動先がYouTube系なら停止する。ChromeはactiveTabやhost権限がないページのURLを返さないため、URLを読めない移動先も区別できず停止する（同じサイト内の移動は継続）。権限は追加しない。取得できた分は通常の停止と同じく残す。
+
 ## 安全性レビューの対応 — 2026-12-08
 
 公開ページの候補からローカルネットワーク宛てを除外し、16,384文字を超える文書URLのframeは調べない。HLS/DASHは30秒の無応答で中断する。シークレットタブの情報が通常側に残らないよう `incognito: not_allowed` とする。順次保存は1バイトも受け取っていなければ保存先を確定しない。

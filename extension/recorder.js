@@ -520,6 +520,17 @@ export class RecorderController {
     } catch { return this._refuse('再開できませんでした。停止して再試行してください。'); }
   }
 
+  // Chrome hides the URL of a page the extension may not read, so an unreadable
+  // destination cannot be told apart from an unsupported one and also stops.
+  async sourceNavigated(url) {
+    if (this.snapshot().method !== 'tab' || !this.busy) return false;
+    if (url && !isUnsupportedSiteURL(url)) return false;
+    const reason = url ? UNSUPPORTED_SITE_MESSAGE : '元のタブが確認できないページへ移動したため、録画を停止しました。';
+    if (this._pendingStart) this._cancelPending(this._pendingStart, reason);
+    else if (this._session) this._session.stopReason ||= reason;
+    return this.stop();
+  }
+
   async stop() {
     if (this._pendingStart) return this.cancelStart();
     if (!this._session) return false;

@@ -803,3 +803,19 @@ test('recording polls are paced by the background without holding the capture qu
   assert.equal(response.data.paced,true);assert.ok(Date.now()-began>=140);
   assert.deepEqual(order,['release','poll']);
 });
+
+test('releasing a prepared video recording disposes of the page preparation once',async t=>{
+  const h=await browser(t);h.state.videoElements=[recRef];h.persist();
+  h.setScriptResults([{frameId:0,result:{state:'inactive'}}]);
+  const closes=()=>h.scripts.filter(script=>script.args?.[0]?.command==='close').length;
+  for(const closedByPage of [false,true]) {
+    const before=closes();
+    assert.equal((await h.send({type:'capture',mode:'video'})).ok,true);
+    const control=command=>h.send({type:'video-control',command,token:recToken,reference:recRef});
+    assert.equal((await control('prepare')).ok,true);
+    if(closedByPage)assert.equal((await control('close')).ok,true);
+    assert.equal((await h.send({type:'release'})).ok,true);
+    assert.equal(closes()-before,1);
+    assert.equal(h.store.get('captureLock'),undefined);
+  }
+});
