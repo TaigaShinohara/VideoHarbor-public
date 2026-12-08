@@ -8,6 +8,7 @@ import { prepareVideoCapture, inspectVideoCapture, activateVideoCapture } from '
 import { groupVideos } from './video-view.js';
 import {resources,candidateLabel,videoReferences,referenceKey,videoReferenceId,displayText,videoGroupLabels} from './presentation.js';
 import { OnboardingStateController, createVisualElement } from './onboarding.js';
+import { ensureConsent } from './consent.js';
 const KIND = 'videos';
 const $ = id => document.getElementById(id);
 const sessionId = new URL(location.href).searchParams.get('id');
@@ -624,6 +625,10 @@ try {
   try{$('source-domain').textContent=new URL(state.url).hostname;}catch{}
   if(KIND==='videos')setupRecording();
   render();
+  // Stay busy until the first scan starts, so the page never looks idle and empty in between.
+  loading=true;updateSummary();
+  await ensureConsent({dialog:$('consent'),heading:$('consent-heading'),accept:$('consent-accept'),decline:$('consent-decline'),background:document.querySelector('.shell')});
+  loading=false;updateSummary();
   if(!state.scanned)await scan();else{$('message').textContent='前回の取得結果を表示しています。再スキャンで現在のページを確認できます。';applyState(await send('get'));}
   await onboarding.initialize({
     autoOpen: Boolean(state?.fromAction) || !navigator.webdriver,

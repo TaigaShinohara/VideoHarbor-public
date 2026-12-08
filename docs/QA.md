@@ -1,5 +1,12 @@
 # QA — v0.1
 
+## ストア提出前の仕上げ — 2026-12-08 / v0.6.7
+
+- 初回のデータ開示と同意を追加し、ストア画像を現行アイコンで作り直した（未対応サイトの画像は録画中の画面へ差し替え）。
+- `npm test` 492件、`check`、`package`、隔離Chromeの `test:browser`（同意前にページへ注入しないことを含む）/ `video` / `embedded` / `security` / `worker` / `privacy` / `stability` がPASS。`test:video` は端末の高負荷時に180秒の制限を超え、負荷が下がってから再実行してPASS。
+- 公式要件は developer.chrome.com/docs/webstore の images、cws-dashboard-listing、cws-dashboard-privacy、program-policies（policies、disclosure-requirements、user-data-faq）を2026-12-08に確認。ダッシュボードの欄の表記と文字数上限は未確認。
+- 未実施: ストアへの提出、実Chromeでのアイコン操作と権限確認、実OS picker・音声、`test:endurance`、Chrome 116、情報点検（`audit:information` はGit履歴の既知の検出で失敗扱いのまま）。
+
 ## 全体レビュー指摘の画面・文書修正 — 2026-12-07
 
 - 初回ガイド表示中は背景（`.shell`）を `inert` にし、フォーカスが本文へ落ちてもEscで閉じられる。録画中・未保存の録画があるときは自動表示しない。保存するのは終えた版番号だけにし、以前の版が保存した回答は読み込み時に削除する。
