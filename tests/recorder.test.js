@@ -1036,3 +1036,15 @@ test('persistent lookup failures report an unconfirmed save and point to the dow
   assert.match(h.controller.snapshot().message, /完了を確認できません.*ダウンロード履歴/);
   assert.equal(h.controller.snapshot().resultReady, true);
 });
+
+test('stopping a file recording before any data arrives aborts instead of reporting an empty save', async (t) => {
+  const destination = fileDestination('nothing.webm');
+  const h = harness(t, { picker: async () => destination.handle });
+  await h.controller.chooseFile();
+  await h.controller.start('display', false, 'file');
+  h.latest().stop = function () { this.state = 'inactive'; this.dispatchEvent(new Event('stop')); };
+  await h.controller.stop();
+  assert.deepEqual(destination.calls, ['createWritable', 'abort']);
+  assert.equal(h.controller.snapshot().resultSaved, false);
+  assert.equal(h.controller.snapshot().phase, 'error');
+});

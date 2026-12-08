@@ -187,3 +187,13 @@ test('legacy migration clears recording references and current sessions initiali
   assert.deepEqual(legacy.videoElements,[]);
   assert.deepEqual(migrateDiscovery(state()).videoElements,[]);
 });
+
+test('a public page cannot offer local network sources or flood storage with a long document URL', () => {
+  const result = (documentURL, urls) => ({result:{frameToken:'t',documentURL,items:urls.map(url=>({url,source:'link',mediaHint:true}))}});
+  const local = ['http://192.168.0.1/a.mp4','http://127.0.0.1/a.mp4','http://[::1]/a.mp4','http://router/a.mp4','http://nas.local/a.mp4','http://2130706433/a.mp4'];
+  const found = discoverySnapshot({url:'https://public.example/'},[result('https://public.example/',[...local,'https://cdn.example/a.mp4'])]);
+  assert.deepEqual(found.items.map(item=>item.url),['https://cdn.example/a.mp4']);
+  assert.equal(discoverySnapshot({url:'http://192.168.0.2/'},[result('http://192.168.0.2/',local)]).items.length,local.length);
+  const long = discoverySnapshot({url:'https://public.example/'},[result(`https://ad.example/#${'x'.repeat(20000)}`,['https://cdn.example/b.mp4'])]);
+  assert.equal(long.items.length,0);assert.equal(long.notices.length,1);
+});

@@ -41,7 +41,11 @@ export function validateMediaSegment(bytes,extension,init,budget=createMediaBudg
   if(!budget || !Number.isSafeInteger(budget.boxes) || budget.boxes<0 || budget.boxes>MEDIA_BOX_LIMIT)fail('動画の構造上限が不正です。');
   if(extension==='ts') {
     if(bytes.length%188 || bytes[0]!==0x47)fail('このHLSの動画形式には未対応です。TSとして保存できないため中断しました。');
-    for(let at=188;at<bytes.length;at+=188)if(bytes[at]!==0x47)fail('TSの動画区間が壊れています。');
+    for(let at=0;at<bytes.length;at+=188) {
+      if(bytes[at]!==0x47)fail('TSの動画区間が壊れています。');
+      // transport_scrambling_control: encrypted without any playlist key tag.
+      if(bytes[at+3]&0xc0)fail('暗号化されたTSは保存できません。');
+    }
     return bytes;
   }
   if(extension!=='mp4')fail('動画の形式に対応していません。');

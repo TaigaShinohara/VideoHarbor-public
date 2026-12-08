@@ -79,6 +79,24 @@ export function isUnsupportedSiteURL(value) {
   if (typeof value !== 'string' || !value.trim()) return false;
   try { return isYouTubeHost(new URL(value).hostname); } catch { return false; }
 }
+// Loopback, private, link-local and intranet-style names. Judged from the URL
+// only: a public name that resolves to a private address is not detected.
+export function isLocalNetworkURL(value) {
+  let host;
+  try { host = new URL(value).hostname.toLowerCase().replace(/\.$/, ''); } catch { return false; }
+  if (!host) return false;
+  if (host.startsWith('[')) {
+    const address = host.slice(1, -1);
+    return address === '::' || address === '::1' || /^(?:f[cd]|fe[89ab])[0-9a-f]{2}:/.test(address) || /^::ffff:/.test(address);
+  }
+  const v4 = /^(\d+)\.(\d+)\.\d+\.\d+$/.exec(host);
+  if (v4) {
+    const a = Number(v4[1]), b = Number(v4[2]);
+    return a === 0 || a === 10 || a === 127 || (a === 100 && b >= 64 && b <= 127) || (a === 169 && b === 254)
+      || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168);
+  }
+  return !host.includes('.') || /\.(?:localhost|local|internal|home\.arpa)$/.test(host);
+}
 export const IGNORED_FRAME_SUFFIXES = [
   'shinobi.jp',
   'doubleclick.net',

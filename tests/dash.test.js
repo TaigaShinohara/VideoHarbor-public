@@ -192,3 +192,14 @@ test('DASH: a thousand representations that fail late do not stall planning',asy
   await assert.rejects(planned(5000,'<SegmentTemplate duration="1" endNumber="4999" initialization="i.mp4" media="$Number$.m4s"/>'+reps),/最終区間/);
   assert.ok(Date.now()-started<20000,`planning took ${Date.now()-started} ms`);
 });
+
+test('DASH: floating point noise in seconds times timescale adds no segment', async () => {
+  for (const addressing of [
+    '<SegmentTemplate timescale="30000" duration="60060" initialization="i.mp4" media="$Number$.m4s"/>',
+    '<SegmentTemplate timescale="30000" initialization="i.mp4" media="$Number$.m4s"><SegmentTimeline><S d="60060" r="-1"/></SegmentTimeline></SegmentTemplate>',
+  ]) {
+    const mpd = `<MPD type="static" mediaPresentationDuration="PT266.266S"><Period><AdaptationSet mimeType="video/mp4">${addressing}<Representation id="v" bandwidth="1" codecs="avc1.4d401e"/></AdaptationSet></Period></MPD>`;
+    const plan = await prepareDASH('https://media.test/a.mpd', async () => new Response(mpd));
+    assert.equal(plan.tracks[0].segments.length, 134);
+  }
+});
