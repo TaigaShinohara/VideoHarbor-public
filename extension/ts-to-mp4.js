@@ -78,7 +78,7 @@ function timestamp(bytes,at,prefix) {
 function nearestClock(value,reference) {if(reference===undefined)return value;return value+Math.round((reference-value)/CLOCK_WRAP)*CLOCK_WRAP;}
 function demux(bytes,maxBytes,boundaries) {
   let pmtPID,program,configuration,anchor,videoBytes=0,pesCount=0;
-  const psi=new Map(),pending=new Map(),continuity=new Map(),lastClock=new Map();
+  const psi=new Map(),metadata=new Set(),pending=new Map(),continuity=new Map(),lastClock=new Map();
   const video={type:'video',timescale:90000,samples:[]},audio={type:'audio',samples:[]};
   const section=raw=>{
     if(raw.length<12||!crcOK(raw)||!(raw[1]&128)||raw[6]!==0||raw[7]!==0)fail('PAT/PMTのCRCまたは構造が不正です。');
@@ -94,7 +94,11 @@ function demux(bytes,maxBytes,boundaries) {
       if(raw[3]*256+raw[4]!==program||raw.length<16)fail('PMTの番組情報が一致しません。');
       const info=((raw[10]&15)<<8)|raw[11];if(12+info>end)fail('PMTの設定長が不正です。');descriptors(raw,12,12+info);
       const streams=[];
-      for(let at=12+info;at<end;){if(end-at<5)fail('PMTが途中で終わっています。');const type=raw[at],pid=((raw[at+1]&31)<<8)|raw[at+2],length=((raw[at+3]&15)<<8)|raw[at+4];if(at+5+length>end||pid<32||pid===8191)fail('PMTのトラック指定が不正です。');descriptors(raw,at+5,at+5+length);if(![0x1b,0x0f].includes(type))fail('H.264とAAC ADTS以外のTSには対応していません。');streams.push({type,pid});at+=5+length;}
+      for(let at=12+info;at<end;){if(end-at<5)fail('PMTが途中で終わっています。');const type=raw[at],pid=((raw[at+1]&31)<<8)|raw[at+2],length=((raw[at+3]&15)<<8)|raw[at+4];if(at+5+length>end||pid<32||pid===8191)fail('PMTのトラック指定が不正です。');descriptors(raw,at+5,at+5+length);
+        // Timed metadata (ID3) carries no picture or sound and is left out of the MP4.
+        if(type===0x15){metadata.add(pid);at+=5+length;continue;}
+        if(![0x1b,0x0f].includes(type))fail('H.264とAAC ADTS以外のTSには対応していません。');streams.push({type,pid});at+=5+length;}
+      if(streams.some(stream=>metadata.has(stream.pid)))fail('PMTのトラック指定が重複しています。');
       if(streams.filter(stream=>stream.type===0x1b).length!==1||streams.filter(stream=>stream.type===0x0f).length>1||new Set(streams.map(stream=>stream.pid)).size!==streams.length)fail('映像・音声を各1本含むTSだけに対応しています。');
       const next=JSON.stringify(streams.sort((a,b)=>a.type-b.type));if(configuration&&configuration!==next)fail('途中でトラックが変わるTSには対応していません。');configuration=next;
       video.pid=streams.find(stream=>stream.type===0x1b).pid;audio.pid=streams.find(stream=>stream.type===0x0f)?.pid;
@@ -170,7 +174,7 @@ function demux(bytes,maxBytes,boundaries) {
     if(!control)fail('TSパケットの制御値が不正です。');let offset=4,discontinuity=false;
     if(control&2){const length=packet[4];if(length>183||5+length>188)fail('TSの補助データが範囲外です。');if(length)discontinuity=Boolean(packet[5]&128);offset=5+length;}
     if(!(control&1)||offset===188)continue;
-    if(pid===8191)continue;
+    if(pid===8191||metadata.has(pid))continue;
     const restart=nextBoundary>0&&start&&!resumed.has(pid);resumed.add(pid);
     const old=restart ? undefined : continuity.get(pid);
     if(old&&discontinuity)fail('途中で不連続になるTSは変換できません。');

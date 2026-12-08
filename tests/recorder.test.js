@@ -1048,3 +1048,22 @@ test('stopping a file recording before any data arrives aborts instead of report
   assert.equal(h.controller.snapshot().resultSaved, false);
   assert.equal(h.controller.snapshot().phase, 'error');
 });
+
+test('a tab recording stops when its source moves to an unsupported or unreadable page',async t=>{
+  for(const [url,reason] of [['https://www.youtube.com/watch?v=synthetic',/このサイトには対応していません/],[undefined,/確認できないページ/]]) {
+    await t.test(String(reason),async t=>{
+      const h=harness(t);await h.controller.start('tab',false,'memory');
+      assert.equal(await h.controller.sourceNavigated('https://example.test/next'),false);
+      assert.equal(h.controller.snapshot().phase,'recording');
+      assert.equal(await h.controller.sourceNavigated(url),true);
+      assert.equal(h.controller.busy,false);
+      assert.match(h.controller.snapshot().message,reason);
+    });
+  }
+});
+
+test('screen recording ignores where the source tab goes',async t=>{
+  const h=harness(t);await h.controller.start('display',false,'memory');
+  assert.equal(await h.controller.sourceNavigated(undefined),false);
+  assert.equal(h.controller.snapshot().phase,'recording');
+});

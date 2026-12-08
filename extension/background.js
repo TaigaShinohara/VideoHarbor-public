@@ -315,6 +315,8 @@ async function videoControl(state, message) {
   const target = {tabId:state.tabId,...(ref.documentId ? {documentIds:[ref.documentId]} : {frameIds:[ref.frameId || 0]})};
   const request = {command:message.command,token:message.token,reference:ref,
     audio:Boolean(message.audio),restart:Boolean(message.restart),mimeType:message.mimeType,ack:message.ack};
+  // Remembered so that releasing the lock can still dispose of the page's preparation.
+  if (message.command === 'prepare') { lock.videoSource = {tabId:state.tabId,target,reference:ref}; await sessionStore.set({captureLock:lock}); }
   let timer;
   try {
     const results = await Promise.race([
@@ -323,11 +325,27 @@ async function videoControl(state, message) {
     ]);
     const result = results?.find(value => value.frameId === (ref.frameId || 0) && (!ref.documentId || value.documentId === ref.documentId))?.result;
     if (!result) throw new Error('動画の取得が終了しました。取得済みのデータを確認してください。');
+    if (message.command === 'close' && lock.videoSource) { delete lock.videoSource; await sessionStore.set({captureLock:lock}); }
     return result;
   } catch (error) {
     // executeScript failures can include private source URLs. Only fixed local messages leave this boundary.
     throw new Error(error?.message?.startsWith('動画の取得') ? error.message : '元ページとの接続が終了しました。取得済みのデータを確認してください。');
   } finally { clearTimeout(timer); }
+}
+
+// A start cancelled while preparing releases the lock before it has a handle to
+// close, which would otherwise leave the source prepared until its lease expires.
+async function closeVideoSource(lock) {
+  if (!lock.videoSource) return;
+  const {target,reference} = lock.videoSource;
+  let timer;
+  try {
+    await Promise.race([
+      chrome.scripting.executeScript({target,func:controlPageVideo,args:[{command:'close',token:lock.videoToken,reference}]}),
+      new Promise(resolve=>{timer=setTimeout(resolve,2000);}),
+    ]);
+  } catch { /* The source has gone; its preparation went with it. */ }
+  finally { clearTimeout(timer); }
 }
 
 async function pump(state) {
@@ -455,7 +473,10 @@ chrome.runtime.onMessage.addListener((message,sender,respond) => {
       }
       case 'release': {
         const lock = (await sessionStore.get('captureLock')).captureLock;
-        if(lock?.tabId === state.workspaceTabId && lock.instance === message.instance) await sessionStore.remove('captureLock');
+        if(lock?.tabId === state.workspaceTabId && lock.instance === message.instance) {
+          await closeVideoSource(lock);
+          await sessionStore.remove('captureLock');
+        }
         return {};
       }
       default: throw new Error('未対応の操作です。');

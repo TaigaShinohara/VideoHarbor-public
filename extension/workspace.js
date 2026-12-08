@@ -349,6 +349,10 @@ function setupRecording() {
   $('save-record').addEventListener('click',()=>recorder.save().catch(error));
   $('discard-record').addEventListener('click',()=>{if(confirm('この作業タブ内の録画データを破棄しますか？保存済みのファイルは残ります。')) recorder.discard();});
   chrome.tabs.onRemoved.addListener(tabId=>{if(tabId===state.tabId && recorder.snapshot().method==='tab' && recorder.busy) recorder.stop().catch(error);});
+  chrome.tabs.onUpdated?.addListener((tabId,change)=>{
+    if(tabId!==state.tabId || !(change.status || change.url) || recorder.snapshot().method!=='tab' || !recorder.busy)return;
+    chrome.tabs.get(tabId).then(tab=>recorder.sourceNavigated(tab.url),()=>{}).catch(error);
+  });
   window.addEventListener('beforeunload',e=>{const s=recorder.snapshot();if(mediaSaver.busy || [...mediaSaver.results.values()].some(r=>r.blob) || recorder.busy || (s.resultReady && !s.resultSaved)){e.preventDefault();e.returnValue='';}});
   updateRecording(recorder.snapshot());
 }

@@ -137,3 +137,12 @@ test('TS->MP4: counters may restart at a segment boundary only',()=>{
   assert.throws(()=>remuxTSToMP4(damaged,{boundaries:[boundary]}),/欠落/);
   for(const boundaries of [[1],[0],[boundary,boundary],[bytes.length],'x'])assert.throws(()=>remuxTSToMP4(bytes,{boundaries}),/区間の指定/);
 });
+
+test('TS->MP4: ID3 timed metadata is left out of the MP4',async()=>{
+  const input=fixture(),plain=new Uint8Array(await remuxTSToMP4(input).arrayBuffer());
+  // The same stream with a metadata PID (258) declared beside video and audio.
+  const table=section(2,[0,1,0xc1,0,0,0xe1,0,0xf0,0,0x1b,0xe1,0,0xf0,0,15,0xe1,1,0xf0,0,0x15,0xe1,2,0xf0,0]);
+  const t=transport();t.add(4096,table,true);t.add(258,new Uint8Array([0,0,1,0xbd,0,4,0x49,0x44,0x33,4]));
+  const tagged=concatList([input.subarray(0,188),t.packets[0],t.packets[1],input.subarray(376)]);
+  assert.deepEqual(new Uint8Array(await remuxTSToMP4(tagged).arrayBuffer()),plain);
+});
