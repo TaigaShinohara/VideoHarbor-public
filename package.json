@@ -1,6 +1,6 @@
 {
   "name": "videoharbor",
-  "version": "0.6.6",
+  "version": "0.6.7",
   "private": true,
   "type": "module",
   "description": "VideoHarbor - Browser extension for direct video saving and selective recording (Chrome & Safari Web Extension)",
@@ -29,7 +29,7 @@
     "check": "node scripts/check.mjs",
     "package": "node scripts/package.mjs",
     "audit:information": "node scripts/audit-information.mjs",
-    "test:browser": "node tests/browser-smoke.mjs && node tests/youtube-block-browser.mjs",
+    "test:browser": "node tests/consent-browser.mjs && node tests/browser-smoke.mjs && node tests/youtube-block-browser.mjs",
     "test:video": "node tests/video-capture-browser.mjs",
     "test:embedded": "node tests/embedded-browser.mjs",
     "test:security": "node tests/network-security.mjs",

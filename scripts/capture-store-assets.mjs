@@ -1,4 +1,4 @@
-// Store images from local synthetic pages. YouTube hostnames are mapped to loopback.
+// Store images from local synthetic pages.
 import {mkdir, readFile, writeFile} from 'node:fs/promises';
 import {createServer} from 'node:http';
 import {mkdtemp, rm} from 'node:fs/promises';
@@ -6,7 +6,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {launchTestExtension} from '../tests/chrome-runtime.mjs';
-import {blockedHostArgs, copyExtension, startBlockedSite} from '../tests/blocked-site.mjs';
+import {copyExtension} from '../tests/blocked-site.mjs';
 import {readPng} from './png.mjs';
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
@@ -69,16 +69,14 @@ const server = createServer((request, response) => {
 });
 await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
 const origin = `http://127.0.0.1:${server.address().port}`;
-const site = await startBlockedSite({title:'対応していないページ'});
 let context;
 try {
-  const extension = await copyExtension(scratch, ['http://127.0.0.1/*','https://www.youtube.com/*']);
+  const extension = await copyExtension(scratch, ['http://127.0.0.1/*']);
   const runtime = await launchTestExtension(chromium, join(scratch, 'profile'), extension, {
     viewport:{width:1280, height:800},
     deviceScaleFactor:1,
-    ignoreHTTPSErrors:true,
     ignoreDefaultArgs:['--disable-extensions'],
-    args:[...blockedHostArgs(), '--no-first-run'],
+    args:['--no-first-run'],
   });
   context = runtime.context;
   const page = await context.newPage();
@@ -86,12 +84,24 @@ try {
   clip = Buffer.from(await page.evaluate(async () => {
     const canvas = document.createElement('canvas'); canvas.width = 640; canvas.height = 360;
     const ctx = canvas.getContext('2d'); const stream = canvas.captureStream(12); const chunks = [];
+    const audio = new AudioContext(); await audio.resume();
+    const tone = audio.createOscillator(), sink = audio.createMediaStreamDestination(); tone.connect(sink); tone.start();
+    stream.addTrack(sink.stream.getAudioTracks()[0]);
     const recorder = new MediaRecorder(stream, {mimeType:'video/webm'});
     const ready = new Promise(resolve => { recorder.ondataavailable = event => chunks.push(event.data); recorder.onstop = async () => resolve([...new Uint8Array(await new Blob(chunks).arrayBuffer())]); });
-    recorder.start(100);
-    ctx.fillStyle = '#0e7a68'; ctx.fillRect(0,0,640,360); ctx.fillStyle = '#ffffff'; ctx.font = '48px sans-serif'; ctx.fillText('Sample', 40, 180);
-    await new Promise(resolve => setTimeout(resolve, 400));
-    recorder.stop(); stream.getTracks().forEach(track => track.stop());
+    // An original harbor scene, so the screenshots contain no third-party material.
+    const draw = t => {
+      const sky = ctx.createLinearGradient(0,0,0,230); sky.addColorStop(0,'#8fd3e8'); sky.addColorStop(1,'#ffe3b3');
+      ctx.fillStyle = sky; ctx.fillRect(0,0,640,360);
+      ctx.fillStyle = '#ffb347'; ctx.beginPath(); ctx.arc(500,90,38,0,7); ctx.fill();
+      ctx.fillStyle = '#14736b'; ctx.fillRect(0,230,640,130);
+      const x = 150 + t * 4;
+      ctx.fillStyle = '#1e332e'; ctx.beginPath(); ctx.moveTo(x,230); ctx.lineTo(x+200,230); ctx.lineTo(x+165,268); ctx.lineTo(x+30,268); ctx.fill();
+      ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.moveTo(x+90,100); ctx.lineTo(x+180,215); ctx.lineTo(x+90,215); ctx.fill();
+    };
+    draw(0); recorder.start(100);
+    for (let t = 1; t <= 120; t++) { draw(t % 24); await new Promise(resolve => setTimeout(resolve, 83)); }
+    recorder.stop(); stream.getTracks().forEach(track => track.stop()); await audio.close();
     return ready;
   }));
   await page.reload();
@@ -110,29 +120,21 @@ try {
   if (start.bottom > 800 || start.page > 800) throw new Error(`record screen does not fit 1280x800: ${JSON.stringify(start)}`);
   await manager.screenshot({path:join(out, 'screenshots/02-record.png'), animations:'disabled'});
 
-  const blocked = await context.newPage();
-  const response = await blocked.goto(site.url, {waitUntil:'domcontentloaded', timeout:20000});
-  if (response.headers()['x-fixture'] !== 'videoharbor-synthetic') throw new Error('blocked-site screenshot was not served locally');
-  const blockedTab = await runtime.worker.evaluate(async () => (await chrome.tabs.query({})).find(item => item.url?.includes('www.youtube.com') && item.url.includes('synthetic-local')));
-  const [blockedManager] = await Promise.all([
-    context.waitForEvent('page'),
-    runtime.worker.evaluate(source => globalThis.__openWorkspace(source), blockedTab),
-  ]);
-  await blockedManager.waitForLoadState();
-  await blockedManager.setViewportSize({width:1280, height:800});
-  await blockedManager.waitForFunction(() => (document.querySelector('#message')?.textContent || '').includes('このサイトには対応していません'));
-  await blockedManager.screenshot({path:join(out, 'screenshots/03-unsupported-site.png'), animations:'disabled'});
+  await manager.locator('#start-record').click();
+  await manager.waitForFunction(() => !document.querySelector('#stop-record').hidden && document.querySelector('#record-time').textContent >= '00:03', null, {timeout:20000});
+  await manager.evaluate(() => { window.scrollTo(0, 0); document.activeElement?.blur(); });
+  await manager.screenshot({path:join(out, 'screenshots/03-recording.png'), animations:'disabled'});
+  await manager.locator('#stop-record').click();
 } finally {
   if (context) await context.close();
   await new Promise(resolve => server.close(resolve));
-  await site.close();
   await rm(scratch, {recursive:true, force:true});
 }
 
 for (const [path, width, height] of [
   ['screenshots/01-save.png',1280,800],
   ['screenshots/02-record.png',1280,800],
-  ['screenshots/03-unsupported-site.png',1280,800],
+  ['screenshots/03-recording.png',1280,800],
   ['promo-tile-440x280.png',440,280],
   ['icon-128.png',128,128],
 ]) {

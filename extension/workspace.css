@@ -329,6 +329,13 @@ html:has(#record-view:not([hidden])) { scroll-padding-bottom: 130px; }
 /* Onboarding Modal & Page Pattern Layout */
 .onboarding-backdrop { position: fixed; inset: 0; z-index: 40; display: grid; place-items: center; overflow-y: auto; padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); background: rgba(19, 36, 32, 0.52); backdrop-filter: blur(4px); }
 .onboarding-sheet { position: relative; display: flex; flex-direction: column; justify-content: space-between; gap: 12px; width: min(100%, 540px); height: min(620px, calc(100dvh - 32px)); min-height: min(560px, calc(100dvh - 32px)); border: 1px solid var(--line); border-radius: var(--radius-lg); padding: 18px 22px 20px; background: var(--paper); box-shadow: var(--shadow-md); overflow: hidden; }
+.consent-sheet { width: min(100%, 540px); margin: auto; border: 1px solid var(--line); border-radius: var(--radius-lg); padding: 22px; background: var(--paper); box-shadow: var(--shadow-md); line-height: 1.7; overflow-wrap: anywhere; }
+.consent-sheet h2 { margin-top: 0; }
+.consent-sheet h2:focus { outline: none; }
+.consent-sheet .actions { margin-top: 16px; }
+.consent-sheet ul { padding-left: 1.2em; }
+.consent-sheet li { margin-bottom: 8px; }
+.consent-sheet button { min-height: 44px; }
 .onboarding-topbar { display: grid; grid-template-columns: 88px 1fr 88px; align-items: center; gap: 8px; flex-shrink: 0; }
 button.onboarding-nav-btn { width: 88px; min-height: 40px; border-color: var(--line); border-radius: var(--radius-sm); background: var(--surface-subtle); color: var(--muted); font-size: .8rem; }
 .onboarding-dots-wrap, .window-dots { display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 24px; transition: transform 180ms ease; }

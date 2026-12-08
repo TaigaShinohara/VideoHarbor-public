@@ -45,7 +45,7 @@ for(const token of messageTokens) assert.equal(typeof ja[token]?.message,'string
 const storeImages=[
   ['store/screenshots/01-save.png',1280,800],
   ['store/screenshots/02-record.png',1280,800],
-  ['store/screenshots/03-unsupported-site.png',1280,800],
+  ['store/screenshots/03-recording.png',1280,800],
   ['store/promo-tile-440x280.png',440,280],
   ['store/icon-128.png',128,128],
 ];

@@ -95,9 +95,9 @@ Writes the video the person chose as a Chrome download, and checks whether that 
 
 ### storage
 
-作業タブの候補と進行状況をブラウザの session storage に置くためと、初回ガイドを終えた版番号を local storage に残すためです。同期ストレージは使いません。作業タブを閉じると候補は消し、ブラウザ終了でも session は消えます。版番号は拡張を削除するまで残ります。
+作業タブの候補と進行状況をブラウザの session storage に置くためと、データ利用への同意と初回ガイドの版番号を local storage に残すためです。同期ストレージは使いません。作業タブを閉じると候補は消し、ブラウザ終了でも session は消えます。版番号は拡張を削除するまで残ります。
 
-Keeps the open workspace's candidates and progress in session storage, and the finished first-run guide's version number in local storage. Sync storage is not used. Candidates are removed when the workspace tab closes, session storage is cleared when the browser quits, and the version number stays until the extension is removed.
+Keeps the open workspace's candidates and progress in session storage, and the version numbers of the data consent and the finished first-run guide in local storage. Sync storage is not used. Candidates are removed when the workspace tab closes, session storage is cleared when the browser quits, and the version number stays until the extension is removed.
 
 ### tabCapture
 
@@ -129,17 +129,29 @@ These are not granted at install. Chrome asks for one specific site only when th
 
 Answer the dashboard privacy questions with the following understanding. Retention detail lives in `docs/PRIVACY_POLICY.md`.
 
-- 開発者はユーザーデータを収集しません。動画、URL、タイトル、録画、識別子を開発者のサーバーへ送る処理がないためです。
+- 開発者はデータを受け取りません。ただしストアのユーザーデータFAQは、端末内だけの処理も「扱う」として開示を求めます。データ種類の欄では「ウェブ履歴（Web history）」と「ウェブサイトのコンテンツ（Website content）」にチェックします（欄の表記は提出画面で確認）。
+- 「限定的な使用」の認定にチェックします。拡張は初回に画面内で開示し、同意を得てからページを調べます。
 - 「ウェブサイトのコンテンツ」は、保存または録画という単一の目的のため、利用者のブラウザの中だけで扱います。配信元への通信は、利用者が保存を指示した動画をその配信元から取るためのもので、開発者への転送ではありません。
 - 販売しない。単一の目的と関係ない利用をしない。信用力の判定や貸付に使わない。
 - アカウント、広告、位置情報、健康、金融、通信文、閲覧履歴の収集機能はありません。
-- 端末内に残るもの: session storage の作業情報（作業タブを閉じる、またはブラウザ終了で消える）、利用者が自分で保存したファイル、Chrome のダウンロード履歴、初回ガイドを終えた版番号（local storage）、利用者が追加で許可したサイトへのアクセス。
+- 端末内に残るもの: session storage の作業情報（作業タブを閉じる、またはブラウザ終了で消える）、利用者が自分で保存したファイル、Chrome のダウンロード履歴、同意と初回ガイドの版番号（local storage）、利用者が追加で許可したサイトへのアクセス。
 
-- The developer does not collect user data. Videos, URLs, titles, recordings, and identifiers are not sent to a developer server.
+- The developer receives no data. The store's user-data FAQ still treats on-device processing as handling, so tick "Web history" and "Website content" (confirm the exact labels on the dashboard).
+- Tick the Limited Use certifications. The extension discloses this on first run and inspects a page only after the person agrees.
 - Website content is handled only inside the person's browser, for the single purpose of saving or recording. A request to a media host fetches the video the person asked to save. It is not a transfer to the developer.
 - Data is not sold, not used for a purpose unrelated to the single purpose, and not used to judge creditworthiness or for lending.
 - There is no account, advertising, location, health, financial, message, or browsing-history collection feature.
-- What remains on the device: workspace notes in session storage (cleared when the workspace tab closes or the browser quits), files the person chose to save, Chrome's download history, the finished guide's version number (local storage), and any additional site access the person granted.
+- What remains on the device: workspace notes in session storage (cleared when the workspace tab closes or the browser quits), files the person chose to save, Chrome's download history, the consent and guide version numbers (local storage), and any additional site access the person granted.
+
+## 審査担当者向けメモ / Notes for reviewers
+
+ログインとアカウントは不要です。 / No login or account is needed.
+
+1. Open any ordinary web page that has an HTML video (MP4 or WebM), then click the VideoHarbor icon.
+2. A workspace tab opens. Click 「同意して始める」 (agree and start). Skip the Japanese first-run guide with 「スキップ」.
+3. Save: press 「保存」 on a listed video. Chrome downloads it.
+4. Record: open the 「録画する」 tab, pick the video, press 「録画を開始する」, then 「録画を停止」 and 「録画をファイルに保存」.
+5. YouTube is intentionally unsupported. The interface is Japanese only.
 
 ## 画像 / Images
 
@@ -147,7 +159,7 @@ Answer the dashboard privacy questions with the following understanding. Retenti
 | --- | --- | --- |
 | `store/screenshots/01-save.png` | 1280×800 | 保存画面 |
 | `store/screenshots/02-record.png` | 1280×800 | 録画対象の選択。画面・ウィンドウを含む |
-| `store/screenshots/03-unsupported-site.png` | 1280×800 | 未対応サイトの表示 |
+| `store/screenshots/03-recording.png` | 1280×800 | 動画の録画中 |
 | `store/promo-tile-440x280.png` | 440×280 | 小さいプロモーションタイル |
 | `store/icon-128.png` | 128×128 | ストアアイコン。絵は中央の約96×96、周囲は透明 |
 

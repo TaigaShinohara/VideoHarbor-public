@@ -12,7 +12,7 @@ export async function launchTestExtension(chromium,profile,extension,options={})
     major=Number(version.stdout.match(/\b(\d+)\./)?.[1]);
     assert.ok(Number.isSafeInteger(major),'the selected Chrome executable reports a version');
   }
-  const legacy=Boolean(executable&&major<=116),{args=[],...rest}=options;
+  const legacy=Boolean(executable&&major<=116),{args=[],consent=true,...rest}=options;
   const runtimeArgs=legacy ? ['--headless=new',`--disable-extensions-except=${extension}`,`--load-extension=${extension}`] : ['--enable-unsafe-extension-debugging'];
   const context=await chromium.launchPersistentContext(profile,{
     ...rest,
@@ -40,6 +40,8 @@ export async function launchTestExtension(chromium,profile,extension,options={})
       }
       throw new Error('The extension background module did not become ready.');
     });
+    // Suites start past the first-run data consent; pass consent:false to exercise it.
+    if(consent)await worker.evaluate(()=>chrome.storage.local.set({dataConsent:1}));
     return {context,browserSession,id,worker,legacy};
   } catch(error) {await context.close();throw error;}
 }

@@ -234,6 +234,24 @@
     </div>
   </section>
 </main>
+  <section id="consent" class="onboarding-backdrop" role="dialog" aria-modal="true" aria-labelledby="consent-heading" aria-describedby="consent-body" hidden>
+    <div class="consent-sheet">
+      <h2 id="consent-heading" tabindex="-1">はじめる前に：扱うデータ</h2>
+      <div id="consent-body">
+        <ul>
+          <li><strong>読み取るもの:</strong> 拡張アイコンを押したページのURL、タイトル、動画の情報（URL・長さ・一場面の画像）。</li>
+          <li><strong>使う目的:</strong> 動画を一覧にし、選んだ動画や画面を保存・録画するためだけに使います。</li>
+          <li><strong>送り先:</strong> すべてこの端末内で処理します。開発者や第三者には送りません。保存する動画は、その配信元から取得します。</li>
+          <li><strong>残るもの:</strong> 作業情報は作業タブを閉じると消します。保存したファイル、ダウンロード履歴、同意とガイドの版番号は端末に残ります。</li>
+        </ul>
+        <p class="hint" lang="en">VideoHarbor reads the URL, title and video details of the page where you clicked its icon, only to list, save or record videos. Everything stays on this device and is never sent to the developer.</p>
+      </div>
+      <div class="actions">
+        <button id="consent-accept" data-testid="consent-accept" class="primary" type="button">同意して始める</button>
+        <button id="consent-decline" data-testid="consent-decline" class="secondary" type="button">同意せず閉じる</button>
+      </div>
+    </div>
+  </section>
   <section id="onboarding" class="onboarding-backdrop" role="dialog" aria-modal="true" aria-labelledby="onboarding-heading" hidden>
     <div id="onboarding-sheet" class="onboarding-sheet" data-role="フック">
       <header class="onboarding-topbar">
