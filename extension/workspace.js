@@ -64,8 +64,15 @@ function icon(name) {
   const use=document.createElementNS('http://www.w3.org/2000/svg','use');
   use.setAttribute('href',`icons.svg#${name}`);svg.append(use);return svg;
 }
+const jobIndex = new Map(), historyIndex = new Map();
+function rebuildJobIndexes() {
+  jobIndex.clear(); historyIndex.clear();
+  if (!state) return;
+  for (const job of state.jobs || []) if (!jobIndex.has(job.url)) jobIndex.set(job.url, job);
+  for (const job of state.history || []) if (!historyIndex.has(job.url)) historyIndex.set(job.url, job);
+}
 function isBusy() { return loading || requestPending || mediaSaver.busy || (state && summarizeJobs(state.jobs).active > 0); }
-function jobFor(url) { return mediaSaver.status(url) || state.jobs.find(job=>job.url===url) || state.history?.find(job=>job.url===url); }
+function jobFor(url) { return mediaSaver.status(url) || jobIndex.get(url) || historyIndex.get(url); }
 function jobLabel(job) {
   if (!job) return '';
   if(job.message)return job.message+(job.status==='fetching' ? ` · ${formatBytes(job.bytesReceived)}` : '');
@@ -75,15 +82,20 @@ function jobLabel(job) {
   if (job.status === 'queued') return `順番待ち${suffix}`;
   return `保存中${suffix} · ${formatBytes(job.bytesReceived)}${job.totalBytes > 0 ? ' / '+formatBytes(job.totalBytes) : ''}`;
 }
-function statusElement(item) { const span = element('span','item-status',jobLabel(jobFor(item.url))); span.dataset.candidateId=resources.id(item.url);span.dataset.state=jobFor(item.url)?.status || '';  return span; }
+function statusElement(item) { const job=jobFor(item.url), span = element('span','item-status',jobLabel(job)); span.dataset.candidateId=resources.id(item.url);span.dataset.state=job?.status || ''; return span; }
 function applyState(next) {
   state = next;
+  rebuildJobIndexes();
   for(const job of state.jobs) {
     const key=`${job.downloadId}:${job.url}`;
     if(job.status === 'complete' && !handledCompletions.has(key)) { selected.delete(job.url); handledCompletions.add(key); }
   }
   updateSummary();
-  for(const el of document.querySelectorAll('.item-status')) { const job=jobFor(elementURL(el));el.textContent=jobLabel(job);el.dataset.state=job?.status || ''; }
+  for(const el of document.querySelectorAll('.item-status')) {
+    const job=jobFor(elementURL(el)), label=jobLabel(job), nextState=job?.status || '';
+    if(el.textContent!==label)el.textContent=label;
+    if(el.dataset.state!==nextState)el.dataset.state=nextState;
+  }
   for(const checkbox of document.querySelectorAll('.image-select')) checkbox.checked=selected.has(elementURL(checkbox));
   updateOutputResults();
 }
@@ -112,35 +124,56 @@ function updateSummary() {
   $('record-tab').disabled=mediaSaver.busy;
   for(const id of ['save-retained-media','discard-retained-media'])$(id).disabled=busy;
 }
+let lastMediaUIKey='';
 function updateMediaUI() {
   if(!state)return;
-  updateSummary();
   const retained=mediaSaver.retained();
+  const current=mediaSaver.current && mediaSaver.status(mediaSaver.current);
+  const progressText=current ? formatBytes(current.bytesReceived)+(current.total ? ` · ${current.completed || 0}/${current.total}区間` : '') : '';
+  const uiKey=mediaSaver.busy && current?.status==='fetching' ? `${mediaSaver.current}:${current.status}:${current.message}:${Boolean(retained)}:${Boolean(recorder?.busy)}` : '';
+  if(uiKey && uiKey===lastMediaUIKey) {
+    if($('media-progress').textContent!==progressText)$('media-progress').textContent=progressText;
+    const cid=resources.id(mediaSaver.current), label=jobLabel(current);
+    for(const el of document.querySelectorAll(`.item-status[data-candidate-id="${cid}"]`)) {
+      if(el.textContent!==label)el.textContent=label;
+    }
+    return;
+  }
+  lastMediaUIKey=uiKey;
+  updateSummary();
   $('retained-media').hidden=!retained;
   $('retained-media-message').textContent=retained ? `準備済みの動画 · ${formatBytes(retained[1].blob.size)} · ${retained[1].message}` : '';
   for(const id of ['save-retained-media','discard-retained-media'])$(id).disabled=mediaSaver.busy || Boolean(recorder?.busy);
-  const current=mediaSaver.current && mediaSaver.status(mediaSaver.current);
   document.body.classList.toggle('media-saving',mediaSaver.busy);
   $('media-panel').hidden=!mediaSaver.busy;
   if(current) {
     $('media-status').textContent=current.message;
-    $('media-progress').textContent=formatBytes(current.bytesReceived)+(current.total ? ` · ${current.completed || 0}/${current.total}区間` : '');
+    $('media-progress').textContent=progressText;
   }
+  const hasDownloads=typeof chrome!=='undefined' && Boolean(chrome.downloads?.download);
   for(const el of document.querySelectorAll('.item-status')) {
-    const job=jobFor(elementURL(el));el.textContent=jobLabel(job);el.dataset.state=job?.status || '';
+    const job=jobFor(elementURL(el)), label=jobLabel(job), nextState=job?.status || '';
+    if(el.textContent!==label)el.textContent=label;
+    if(el.dataset.state!==nextState)el.dataset.state=nextState;
   }
   for(const el of document.querySelectorAll('.media-save,.direct-save')) {
     const url=elementURL(el),job=mediaSaver.status(url);
-    const hasDownloads=typeof chrome!=='undefined' && Boolean(chrome.downloads?.download);
     const ready=job?.status==='ready' || Boolean(job?.blob);
     const text=job?.status==='permission' ? '配信元を許可して保存' : ready ? (hasDownloads ? 'ファイル保存を再試行' : '端末に保存（写真/ファイル）') : '保存';
     const iconName=job?.status==='permission' ? 'external' : ready ? (hasDownloads ? 'refresh' : 'download') : 'download';
-    el.replaceChildren(icon(iconName),document.createTextNode(text));
-    el.setAttribute('aria-label',`${el.dataset.displayName || candidateLabel(url)} · ${candidateLabel(url)}${job?.status==='permission' ? 'の配信元を許可して保存' : 'を保存'}`);
+    const aria=`${el.dataset.displayName || candidateLabel(url)} · ${candidateLabel(url)}${job?.status==='permission' ? 'の配信元を許可して保存' : 'を保存'}`;
+    const key=`${iconName}:${text}:${aria}`;
+    if(el.dataset.buttonKey!==key) {
+      el.dataset.buttonKey=key;
+      el.replaceChildren(icon(iconName),document.createTextNode(text));
+      el.setAttribute('aria-label',aria);
+    }
   }
   for(const el of document.querySelectorAll('.permission-sites')) {
     const origins=mediaSaver.status(elementURL(el))?.origins;
-    el.hidden=!origins?.length;el.textContent=origins?.length ? `アクセスを求めるサイト: ${origins.join('、')}` : '';
+    const nextHidden=!origins?.length, nextText=origins?.length ? `アクセスを求めるサイト: ${origins.join('、')}` : '';
+    if(el.hidden!==nextHidden)el.hidden=nextHidden;
+    if(el.textContent!==nextText)el.textContent=nextText;
   }
   updateOutputResults();
 }
@@ -174,8 +207,13 @@ function updateOutputResults() {
     const url=elementURL(button),saved=jobFor(url)?.status==='complete';
     button.classList.toggle('primary',!saved);button.classList.toggle('secondary',saved);
     if(saved){
-      button.replaceChildren(icon('refresh'),document.createTextNode('もう一度保存'));
-      button.setAttribute('aria-label',`${button.dataset.displayName || candidateLabel(url)}をもう一度保存`);
+      const aria=`${button.dataset.displayName || candidateLabel(url)}をもう一度保存`;
+      const key=`refresh:もう一度保存:${aria}`;
+      if(button.dataset.buttonKey!==key) {
+        button.dataset.buttonKey=key;
+        button.replaceChildren(icon('refresh'),document.createTextNode('もう一度保存'));
+        button.setAttribute('aria-label',aria);
+      }
     }
   }
   const completed=[...(state.history || []),...state.jobs,...mediaSaver.results.values()].filter(job=>job.status==='complete' && Number.isSafeInteger(job.downloadId));
@@ -273,6 +311,7 @@ function renderVideos() {
       });
     },
   });
+  lastMediaUIKey='';
   updateMediaUI();
 }
 async function scan() {
@@ -621,7 +660,7 @@ if(KIND === 'images') {
   $('save').addEventListener('click',()=>saveURLs([...selected]));
 }
 try {
-  state=await send('hello');$('source-title').textContent=displayText(state.title);
+  state=await send('hello');rebuildJobIndexes();$('source-title').textContent=displayText(state.title);
   try{$('source-domain').textContent=new URL(state.url).hostname;}catch{}
   if(KIND==='videos')setupRecording();
   render();
@@ -636,9 +675,10 @@ try {
     // A recording started during the first scan must keep its stop button reachable.
     canOpen: () => !recorder?.busy && !recorder?.snapshot().resultReady,
   });
-  setInterval(async()=> {
+  const pollTimer=setInterval(async()=> {
     if(pollRunning || loading || requestPending || !state) return;
     pollRunning=true;
     try{if(summarizeJobs(state.jobs).active)applyState(await send('get'));}catch(e){error(e);}finally{pollRunning=false;}
   },1000);
+  window.addEventListener('pagehide',()=>clearInterval(pollTimer),{once:true});
 } catch(e){error(e);$('message').textContent='元ページで拡張アイコンを押し直してください。';$('scan').disabled=true;}

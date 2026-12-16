@@ -6,6 +6,8 @@ const MANIFEST_LIMIT = 1024 * 1024;
 const SEGMENT_LIMIT = 5000;
 const DEPTH_LIMIT = 5;
 const DOWNLOAD_LIMIT = 256 * 1024 * 1024;
+const utf8Decoder = new TextDecoder('utf-8', { fatal: true });
+const ATTR_NAME_RE = /([A-Z0-9-]+)=/y;
 // Relative paths can repeat a long base thousands of times. Bound expanded
 // URL storage while constructing each track/master; two tracks total <= 8 MiB.
 const PLAN_URL_LIMIT = 4 * 1024 * 1024;
@@ -32,9 +34,10 @@ function attributes(value) {
   const result = Object.create(null);
   let index = 0;
   while (index < value.length) {
-    const match = /^([A-Z0-9-]+)=/.exec(value.slice(index));
+    ATTR_NAME_RE.lastIndex = index;
+    const match = ATTR_NAME_RE.exec(value);
     if (!match || Object.hasOwn(result, match[1])) throw error('HLSの属性を読み取れません。');
-    index += match[0].length;
+    index = ATTR_NAME_RE.lastIndex;
     let text;
     if (value[index] === '"') {
       const end = value.indexOf('"', index + 1);
@@ -113,6 +116,7 @@ async function readBytes(response, maxBytes, signal, onChunk, timeout = IDLE_TIM
       parts.push(value);
       onChunk?.(value.byteLength);
     }
+    if (parts.length === 1 && parts[0].byteOffset === 0 && parts[0].byteLength === parts[0].buffer.byteLength) return parts[0];
     const result = new Uint8Array(bytes);
     let position = 0;
     for (const part of parts) { result.set(part, position); position += part.byteLength; }
@@ -128,7 +132,7 @@ async function manifest(url, fetchResource, signal, timeout) {
   checkResponse(response);
   const bytes = await readBytes(response, MANIFEST_LIMIT, signal, undefined, timeout);
   let text;
-  try { text = new TextDecoder('utf-8', { fatal: true }).decode(bytes); } catch { throw error('HLSの文字コードを読み取れません。'); }
+  try { text = utf8Decoder.decode(bytes); } catch { throw error('HLSの文字コードを読み取れません。'); }
   const lines = text.replace(/^\uFEFF/, '').split(/\r?\n/).map(line => line.trim()).filter(Boolean);
   if (lines[0] !== '#EXTM3U') throw error('HLS配信リストではありません。元ページで再生して再取得してください。');
   return { lines, url: response.url ? resourceURL(response.url) : url };

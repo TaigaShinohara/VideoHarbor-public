@@ -327,11 +327,16 @@ export async function controlPageVideo(request) {
   if (!session.pending && session.queue.length) {
     const head = session.queue[0], offset = head.offset;
     const data = new Uint8Array(await head.blob.slice(offset, offset + SLICE_BYTES).arrayBuffer());
-    let text = '';
-    for (let index = 0; index < data.length; index += 4096) text += String.fromCharCode(...data.subarray(index, index + 4096));
+    let base64;
+    if (typeof data.toBase64 === 'function') base64 = data.toBase64();
+    else {
+      const parts = [];
+      for (let index = 0; index < data.length; index += 4096) parts.push(String.fromCharCode(...data.subarray(index, index + 4096)));
+      base64 = btoa(parts.join(''));
+    }
     // A late poll can overlap its retry: only the first may assign this position.
     if (!session.pending && session.queue[0] === head && head.offset === offset) {
-      session.pending = {sequence: session.nextSequence++, size: data.byteLength, base64: btoa(text)};
+      session.pending = {sequence: session.nextSequence++, size: data.byteLength, base64};
     }
   }
   return {...status(session), ...(session.pending ? {chunk: session.pending} : {})};

@@ -3,7 +3,7 @@ import { operationWait } from './operation-wait.js';
 // Used only when the browser has no downloads API. Chrome keeps its native path.
 export async function readDirectFile(url,fetchResource,{signal,onProgress=()=>{},maxBytes=268435456}={}) {
   const response=await operationWait(fetchResource(url,{signal}),{signal,timeout:30000});
-  if(response.status!==200 || !response.body)throw new Error('動画ファイル全体を取得できません。認証・配信元を確認してください。');
+  if(response.status!==200 || !response.body){void response?.body?.cancel().catch(()=>{});throw new Error('動画ファイル全体を取得できません。認証・配信元を確認してください。');}
   const mime=(response.headers.get('content-type') || '').split(';',1)[0].trim().toLowerCase();
   if(mime && !['application/octet-stream','binary/octet-stream','video/mp4','video/x-m4v','video/quicktime','video/webm','video/ogg','application/ogg'].includes(mime)) {
     void response.body.cancel().catch(()=>{});throw new Error('対応する動画ファイルではない応答が返されました。');
@@ -30,9 +30,10 @@ export async function readDirectFile(url,fetchResource,{signal,onProgress=()=>{}
     signal?.removeEventListener('abort',cancel);if(!complete)cancel();
     try {reader.releaseLock();}catch{ /* A cancellation may still be settling. */ }
   }
-  const bytes=new Uint8Array(size);let at=0;
-  for(const part of parts){bytes.set(part,at);at+=part.length;}
-  const ascii=(a,b)=>String.fromCharCode(...bytes.subarray(a,b));
+  let bytes;
+  if(parts.length===1 && parts[0].byteOffset===0 && parts[0].byteLength===parts[0].buffer.byteLength) bytes=parts[0];
+  else {bytes=new Uint8Array(size);let at=0;for(const part of parts){bytes.set(part,at);at+=part.length;}}
+  const ascii=(a,b)=>b<=bytes.length ? String.fromCharCode(bytes[a],bytes[a+1],bytes[a+2],bytes[a+3]) : '';
   const iso=['ftyp','moov','mdat','wide','free','skip'].includes(ascii(4,8));
   const webm=bytes[0]===0x1a && bytes[1]===0x45 && bytes[2]===0xdf && bytes[3]===0xa3;
   const ogg=ascii(0,4)==='OggS';

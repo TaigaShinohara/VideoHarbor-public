@@ -8,9 +8,9 @@ const fail = message => { throw new Error(`TSからMP4へ保存できません�
 const dv = bytes => new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
 const ascii = text => new Uint8Array([...text].map(char=>char.charCodeAt(0)));
 function join(parts) {const out=new Uint8Array(parts.reduce((n,p)=>n+p.length,0));let at=0;for(const part of parts){out.set(part,at);at+=part.length;}return out;}
-function u32(...values) {const out=new Uint8Array(values.length*4);values.forEach((v,i)=>dv(out).setUint32(i*4,v));return out;}
-function words(values) {const out=new Uint8Array(values.length*4);values.forEach((value,i)=>dv(out).setUint32(i*4,value));return out;}
-function u16(...values) {const out=new Uint8Array(values.length*2);values.forEach((v,i)=>dv(out).setUint16(i*2,v));return out;}
+function u32(...values) {const out=new Uint8Array(values.length*4),view=dv(out);for(let i=0;i<values.length;i++)view.setUint32(i*4,values[i]);return out;}
+function words(values) {const out=new Uint8Array(values.length*4),view=dv(out);for(let i=0;i<values.length;i++)view.setUint32(i*4,values[i]);return out;}
+function u16(...values) {const out=new Uint8Array(values.length*2),view=dv(out);for(let i=0;i<values.length;i++)view.setUint16(i*2,values[i]);return out;}
 function box(type,...parts) {const size=8+parts.reduce((n,p)=>n+p.length,0);return join([u32(size),ascii(type),...parts]);}
 const full = (type,payload,flags=0,version=0) => box(type,u32(version*16777216+flags),payload);
 const same = (a,b) => a.length===b.length&&a.every((value,i)=>value===b[i]);
@@ -21,11 +21,11 @@ const crcTable = Uint32Array.from({length:256},(_,i)=>{let crc=i<<24;for(let bit
 function crcOK(bytes) {let crc=0xffffffff;for(const value of bytes)crc=((crc<<8)^crcTable[((crc>>>24)^value)&255])>>>0;return crc===0;}
 function descriptors(bytes,start,end) {for(let at=start;at<end;){if(end-at<2||at+2+bytes[at+1]>end)fail('PMTの設定が途中で終わっています。');if(bytes[at]===9)fail('暗号化・保護されたTSには対応していません。');at+=2+bytes[at+1];}}
 function rbsp(bytes,limit=bytes.length) {
-  const result=[];
+  const end=Math.min(bytes.length,limit),out=new Uint8Array(end);let len=0;
   // Limit parsing/allocation without hiding the original byte after an escape.
   // A prefix boundary is not the end of the NAL; a real truncated escape is.
-  for(let i=0;i<Math.min(bytes.length,limit);i++){if(i>=2&&bytes[i]===3&&bytes[i-1]===0&&bytes[i-2]===0){if(i+1>=bytes.length||bytes[i+1]>3)fail('AVCのエスケープが不正です。');continue;}result.push(bytes[i]);}
-  return new Uint8Array(result);
+  for(let i=0;i<end;i++){if(i>=2&&bytes[i]===3&&bytes[i-1]===0&&bytes[i-2]===0){if(i+1>=bytes.length||bytes[i+1]>3)fail('AVCのエスケープが不正です。');continue;}out[len++]=bytes[i];}
+  return len===end ? out : out.subarray(0,len);
 }
 class Bits {
   constructor(bytes){this.bytes=bytes;this.at=0;}
@@ -118,20 +118,22 @@ function demux(bytes,maxBytes,boundaries) {
   };
   const videoPES=(es,pts,dts)=>{
     if(pts===undefined||dts===undefined)fail('映像のタイムスタンプがありません。');
-    const nals=annexB(es),parts=[];let slices=0,starts=0,aud=0,key=false;
+    const nals=annexB(es),kept=[];let slices=0,starts=0,aud=0,key=false,sampleLength=0;
     for(const nal of nals) {
       if(nal[0]&128)fail('AVC NALヘッダーが不正です。');const type=nal[0]&31;
       if(type===7||type===8){if(nal.length>65535)fail('AVCの初期化データが大きすぎます。');const name=type===7 ? 'sps' : 'pps';if(video[name]&&!same(video[name],nal))fail('途中でAVC設定が変わるTSには未対応です。');video[name]=nal.slice();if(type===7)video.info=spsInfo(nal);else video.ppsInfo=ppsInfo(nal);continue;}
       if(type===9){aud++;continue;}if(type===10||type===11)continue;
       if(type===1||type===5){const bits=new Bits(rbsp(nal.subarray(1),63));const first=bits.ue(),slice=bits.ue(),pps=bits.ue();if(slice>9||!video.ppsInfo||pps!==video.ppsInfo.id)fail('AVCスライスの設定が不明です。');if(first===0)starts++;if((slices>0&&key!==(type===5)))fail('複数のAVC画像が1つのPESに入っています。');key=type===5;slices++;}
       else if(type!==6&&type!==12)fail('未対応のAVC NAL構成です。');
-      parts.push(u32(nal.length),nal);
+      kept.push(nal);sampleLength+=4+nal.length;
     }
     if(!slices)return;
     if(aud>1||starts!==1||!video.sps||!video.pps||video.ppsInfo.sps!==video.info.id)fail('1つのPESに1画像を含むAVCだけに対応しています。');
     if(!video.samples.length&&!key)fail('先頭がIDR画像ではないため、安全にMP4へ変換できません。');
     if(video.samples.length&&dts<=video.samples.at(-1).dts)fail('映像の時刻が重複・逆行しています。');
-    const sample=join(parts);videoBytes+=sample.length;if(videoBytes>maxBytes||video.samples.length>=SAMPLE_LIMIT)fail('映像データの上限を超えています。');
+    videoBytes+=sampleLength;if(videoBytes>maxBytes||video.samples.length>=SAMPLE_LIMIT)fail('映像データの上限を超えています。');
+    const sample=new Uint8Array(sampleLength),view=dv(sample);let pos=0;
+    for(const nal of kept){view.setUint32(pos,nal.length);pos+=4;sample.set(nal,pos);pos+=nal.length;}
     video.samples.push({data:sample,pts,dts,key});
   };
   const audioPES=(es,pts,dts)=>{
@@ -152,11 +154,15 @@ function demux(bytes,maxBytes,boundaries) {
   };
   const flush=pid=>{
     const state=pending.get(pid);if(!state)return;pending.delete(pid);if(++pesCount>250000)fail('PESの件数が多すぎます。');
-    const pes=join(state.parts);if(pes.length<9||pes[0]!==0||pes[1]!==0||pes[2]!==1||(pes[6]&192)!==128)fail('PESヘッダーが不正です。');
+    let pes;
+    if(state.parts.length===1)pes=state.parts[0];
+    else {pes=new Uint8Array(state.size);let pos=0;for(const part of state.parts){pes.set(part,pos);pos+=part.length;}}
+    if(pes.length<9||pes[0]!==0||pes[1]!==0||pes[2]!==1||(pes[6]&192)!==128)fail('PESヘッダーが不正です。');
     const isVideo=pid===video.pid;if(isVideo ? (pes[3]&240)!==224 : (pes[3]&224)!==192)fail('PESの映像・音声種別が一致しません。');
     if(pes[6]&48)fail('暗号化されたPESは変換できません。');
     const declared=pes[4]*256+pes[5],end=declared ? declared+6 : pes.length,start=9+pes[8],flags=pes[7]>>6;
-    if(!declared&&!isVideo||end>pes.length||start>end||pes.subarray(end).some(value=>value!==255)||flags===1)fail('PESの長さや時刻構造が不正です。');
+    if(!declared&&!isVideo||end>pes.length||start>end||flags===1)fail('PESの長さや時刻構造が不正です。');
+    for(let k=end;k<pes.length;k++)if(pes[k]!==255)fail('PESの長さや時刻構造が不正です。');
     let pts,dts;
     if(flags>=2){if(pes[8]<(flags===3 ? 10 : 5))fail('PESの時刻ヘッダーが短すぎます。');const rawPTS=timestamp(pes,9,flags===3 ? 3 : 2),rawDTS=flags===3 ? timestamp(pes,14,1) : rawPTS;dts=nearestClock(rawDTS,lastClock.get(pid)??anchor);pts=nearestClock(rawPTS,dts);anchor??=dts;lastClock.set(pid,dts);}
     (isVideo ? videoPES : audioPES)(pes.subarray(start,end),pts,dts);
@@ -167,24 +173,30 @@ function demux(bytes,maxBytes,boundaries) {
   let nextBoundary=0;const resumed=new Set();
   for(let at=0;at<bytes.length;at+=188) {
     while(nextBoundary<boundaries.length&&at>=boundaries[nextBoundary]){nextBoundary++;resumed.clear();}
-    const packet=bytes.subarray(at,at+188);
-    if(packet[0]!==71||(packet[1]&128))fail('TSパケットが破損しています。');
-    if(packet[3]&192)fail('スクランブル・暗号化されたTSは変換できません。');
-    const pid=((packet[1]&31)<<8)|packet[2],start=Boolean(packet[1]&64),control=(packet[3]>>4)&3,cc=packet[3]&15;
+    const b1=bytes[at+1],b3=bytes[at+3];
+    if(bytes[at]!==71||(b1&128))fail('TSパケットが破損しています。');
+    if(b3&192)fail('スクランブル・暗号化されたTSは変換できません。');
+    const pid=((b1&31)<<8)|bytes[at+2],start=Boolean(b1&64),control=(b3>>4)&3,cc=b3&15;
     if(!control)fail('TSパケットの制御値が不正です。');let offset=4,discontinuity=false;
-    if(control&2){const length=packet[4];if(length>183||5+length>188)fail('TSの補助データが範囲外です。');if(length)discontinuity=Boolean(packet[5]&128);offset=5+length;}
+    if(control&2){const length=bytes[at+4];if(length>183||5+length>188)fail('TSの補助データが範囲外です。');if(length)discontinuity=Boolean(bytes[at+5]&128);offset=5+length;}
     if(!(control&1)||offset===188)continue;
     if(pid===8191||metadata.has(pid))continue;
     const restart=nextBoundary>0&&start&&!resumed.has(pid);resumed.add(pid);
     const old=restart ? undefined : continuity.get(pid);
     if(old&&discontinuity)fail('途中で不連続になるTSは変換できません。');
-    if(old&&cc===old.cc){if(same(packet,old.packet))continue;fail('TSパケット番号が重複しています。');}
-    if(old&&cc!==((old.cc+1)&15))fail('TSパケットが欠落しています。');continuity.set(pid,{cc,packet});
-    const payload=packet.subarray(offset);
-    if(pid===0||pid===pmtPID)feedPSI(pid,payload,start);
+    if(old&&cc===old.cc){
+      let dup=true;const prev=old.offset;
+      for(let k=0;k<188;k++)if(bytes[at+k]!==bytes[prev+k]){dup=false;break;}
+      if(dup)continue;fail('TSパケット番号が重複しています。');
+    }
+    if(old&&cc!==((old.cc+1)&15))fail('TSパケットが欠落しています。');
+    if(old){old.cc=cc;old.offset=at;}else continuity.set(pid,{cc,offset:at});
+    if(pid===0||pid===pmtPID)feedPSI(pid,bytes.subarray(at+offset,at+188),start);
     else if(configuration&&(pid===video.pid||pid===audio.pid)) {
       if(start){flush(pid);pending.set(pid,{parts:[],size:0});}
-      const state=pending.get(pid);if(!state)fail('PESの先頭パケットがありません。');state.size+=payload.length;if(state.size>PES_LIMIT)fail('1つのPESが大きすぎます（最大16 MiB）。');state.parts.push(payload);
+      const state=pending.get(pid);if(!state)fail('PESの先頭パケットがありません。');
+      const payloadLen=188-offset;state.size+=payloadLen;if(state.size>PES_LIMIT)fail('1つのPESが大きすぎます（最大16 MiB）。');
+      state.parts.push(bytes.subarray(at+offset,at+188));
     }
   }
   for(const pid of pending.keys())flush(pid);
@@ -193,26 +205,37 @@ function demux(bytes,maxBytes,boundaries) {
   return audio.pid===undefined ? [video] : [video,audio];
 }
 function runTable(values,signedValues=false) {
-  const runs=[];for(const value of values){if(signedValues)signed(value);else uint(value);const last=runs.at(-1);if(last&&last[1]===value)last[0]++;else runs.push([1,value]);}
-  return words([runs.length,...runs.flat()]);
+  const counts=[],vals=[];
+  for(let i=0;i<values.length;i++){
+    const value=values[i];
+    if(signedValues)signed(value);else uint(value);
+    const last=vals.length-1;
+    if(last>=0&&vals[last]===value)counts[last]++;
+    else {counts.push(1);vals.push(value);}
+  }
+  const out=new Uint8Array((1+counts.length*2)*4),view=dv(out);
+  view.setUint32(0,counts.length);
+  for(let i=0;i<counts.length;i++){view.setUint32(4+i*8,counts[i]);if(signedValues)view.setInt32(8+i*8,vals[i]);else view.setUint32(8+i*8,vals[i]);}
+  return out;
 }
 function descriptor(tag,bytes) {const sizes=[bytes.length&127];for(let size=bytes.length>>7;size;size>>=7)sizes.unshift((size&127)|128);return join([new Uint8Array([tag,...sizes]),bytes]);}
 function sampleEntry(track,id) {
   if(track.type==='video') {
-    const info=track.info,header=new Uint8Array(78);dv(header).setUint16(6,1);dv(header).setUint16(24,info.width);dv(header).setUint16(26,info.height);dv(header).setUint32(28,4718592);dv(header).setUint32(32,4718592);dv(header).setUint16(40,1);dv(header).setUint16(74,24);dv(header).setUint16(76,65535);
+    const info=track.info,header=new Uint8Array(78),hv=dv(header);hv.setUint16(6,1);hv.setUint16(24,info.width);hv.setUint16(26,info.height);hv.setUint32(28,4718592);hv.setUint32(32,4718592);hv.setUint16(40,1);hv.setUint16(74,24);hv.setUint16(76,65535);
     const config=[new Uint8Array([1,info.profile,info.compatibility,info.level,255,225]),u16(track.sps.length),track.sps,new Uint8Array([1]),u16(track.pps.length),track.pps];
     if([100,110,122,144].includes(info.profile))config.push(new Uint8Array([252|info.chroma,248,248,0]));
     return box('avc1',header,box('avcC',...config));
   }
-  const header=new Uint8Array(28);dv(header).setUint16(6,1);dv(header).setUint16(16,track.channels===7 ? 8 : track.channels);dv(header).setUint16(18,16);dv(header).setUint32(24,track.timescale*65536);
+  const header=new Uint8Array(28),hv=dv(header);hv.setUint16(6,1);hv.setUint16(16,track.channels===7 ? 8 : track.channels);hv.setUint16(18,16);hv.setUint32(24,track.timescale*65536);
   const config=u16((2<<11)|(track.index<<7)|(track.channels<<3));
   const decoder=descriptor(4,join([new Uint8Array([64,21,0,0,0]),u32(0,0),descriptor(5,config)]));
   return box('mp4a',header,full('esds',descriptor(3,join([u16(id),new Uint8Array([0]),decoder,descriptor(6,new Uint8Array([2]))]))));
 }
-function trackBox(track,id,origin,chunkOffset) {
+function trackBox(track,id,origin) {
   const video=track.type==='video',samples=track.samples;
   const decodeStart=video ? samples[0].dts : track.start;
-  const mediaDuration=samples.reduce((sum,sample)=>sum+sample.duration,0),end=track.presentationEnd;
+  let mediaDuration=0;for(let i=0;i<samples.length;i++)mediaDuration+=samples[i].duration;
+  const end=track.presentationEnd;
   // Anchor the active edit at the first actual presentation sample. An empty
   // edit retains the inter-track delay, including AAC encoder priming.
   const delay=uint(track.presentationStart-origin),mediaTime=video ? track.presentationStart-decodeStart : 0;
@@ -220,14 +243,33 @@ function trackBox(track,id,origin,chunkOffset) {
   const duration=uint(Math.round(end-origin)),active=uint(duration-delay),edits=[];
   if(delay)edits.push(u32(uint(delay),-1),u16(1,0));edits.push(u32(active,signed(mediaTime)),u16(1,0));
   const tkhd=full('tkhd',join([u32(0,0,id,0,duration),new Uint8Array(8),u16(0,0,video ? 0 : 256,0),matrix,u32(video ? track.info.width*65536 : 0,video ? track.info.height*65536 : 0)]),7);
+  const edts=box('edts',full('elst',join([u32(edits.length/2),...edits])));
   const mdhd=full('mdhd',join([u32(0,0,track.timescale,uint(mediaDuration)),u16(21956,0)]));
   const hdlr=full('hdlr',join([u32(0),ascii(video ? 'vide' : 'soun'),new Uint8Array(12),ascii(video ? 'Video\0' : 'Audio\0')]));
-  const sampleSizes=new Uint8Array(samples.length*4);samples.forEach((sample,i)=>dv(sampleSizes).setUint32(i*4,sample.data.length));
-  const tables=[full('stsd',join([u32(1),sampleEntry(track,id)])),full('stts',runTable(samples.map(sample=>sample.duration))),full('stsc',u32(1,1,samples.length,1)),full('stsz',join([u32(0,samples.length),sampleSizes])),full('stco',u32(1,uint(chunkOffset)))];
-  if(video){const offsets=samples.map(sample=>sample.pts-sample.dts);if(offsets.some(Boolean))tables.push(full('ctts',runTable(offsets,true),0,1));const sync=samples.flatMap((sample,i)=>sample.key ? [i+1] : []);tables.push(full('stss',words([sync.length,...sync])));}
+  const sampleSizes=new Uint8Array(samples.length*4),sizeView=dv(sampleSizes),durations=new Array(samples.length);
+  for(let i=0;i<samples.length;i++){sizeView.setUint32(i*4,samples[i].data.length);durations[i]=samples[i].duration;}
+  const stsd=full('stsd',join([u32(1),sampleEntry(track,id)]));
+  const stts=full('stts',runTable(durations));
+  const stsc=full('stsc',u32(1,1,samples.length,1));
+  const stsz=full('stsz',join([u32(0,samples.length),sampleSizes]));
+  const stco=full('stco',u32(1,0));
+  const tables=[stsd,stts,stsc,stsz,stco];
+  if(video){
+    const offsets=new Array(samples.length);let hasCts=false,syncCount=0;
+    for(let i=0;i<samples.length;i++){const off=samples[i].pts-samples[i].dts;offsets[i]=off;if(off)hasCts=true;if(samples[i].key)syncCount++;}
+    if(hasCts)tables.push(full('ctts',runTable(offsets,true),0,1));
+    const stssPayload=new Uint8Array((1+syncCount)*4),stssView=dv(stssPayload);
+    stssView.setUint32(0,syncCount);let si=1;
+    for(let i=0;i<samples.length;i++)if(samples[i].key)stssView.setUint32((si++)*4,i+1);
+    tables.push(full('stss',stssPayload));
+  }
+  const mhd=video ? full('vmhd',new Uint8Array(8),1) : full('smhd',new Uint8Array(4));
   const dinf=box('dinf',full('dref',join([u32(1),full('url ',new Uint8Array(),1)])));
-  const minf=box('minf',video ? full('vmhd',new Uint8Array(8),1) : full('smhd',new Uint8Array(4)),dinf,box('stbl',...tables));
-  return box('trak',tkhd,box('edts',full('elst',join([u32(edits.length/2),...edits]))),box('mdia',mdhd,hdlr,minf));
+  const minf=box('minf',mhd,dinf,box('stbl',...tables));
+  const trak=box('trak',tkhd,edts,box('mdia',mdhd,hdlr,minf));
+  // Patch the single 32-bit chunk offset in stco in place instead of building trak twice.
+  const stcoOffset=8+tkhd.length+edts.length+8+mdhd.length+hdlr.length+8+mhd.length+dinf.length+8+stsd.length+stts.length+stsc.length+stsz.length+16;
+  return {bytes:trak,stcoOffset};
 }
 export function remuxTSToMP4(bytes,{maxBytes=LIMIT,boundaries=[]}={}) {
   if(!(bytes instanceof Uint8Array)||!bytes.length||bytes.length%188||!Number.isSafeInteger(maxBytes)||maxBytes<1||maxBytes>LIMIT||bytes.length>maxBytes)fail('入力サイズが不正か容量上限を超えています。');
@@ -235,15 +277,23 @@ export function remuxTSToMP4(bytes,{maxBytes=LIMIT,boundaries=[]}={}) {
   if(!Array.isArray(boundaries)||boundaries.length>10000||boundaries.some((at,i)=>!Number.isSafeInteger(at)||at%188||at<=(i ? boundaries[i-1] : 0)||at>=bytes.length))fail('区間の指定が不正です。');
   const tracks=demux(bytes,maxBytes,boundaries),video=tracks[0],samples=video.samples;
   for(let i=0;i<samples.length;i++){const duration=i+1<samples.length ? samples[i+1].dts-samples[i].dts : Math.round(video.info.frameTicks || (i ? samples[i].dts-samples[i-1].dts : 0));if(!duration)fail('映像のフレーム時間を確定できません。');samples[i].duration=uint(duration);}
-  video.presentationStart=samples.reduce((start,sample)=>Math.min(start,sample.pts),Infinity);
-  let origin=video.presentationStart;
-  video.presentationEnd=samples.reduce((end,sample)=>Math.max(end,sample.pts+sample.duration),-Infinity);
+  let pStart=Infinity,pEnd=-Infinity;
+  for(let i=0;i<samples.length;i++){const s=samples[i];if(s.pts<pStart)pStart=s.pts;const e=s.pts+s.duration;if(e>pEnd)pEnd=e;}
+  video.presentationStart=pStart;video.presentationEnd=pEnd;
+  let origin=pStart;
   if(tracks[1]){const audio=tracks[1];audio.presentationStart=audio.start;origin=Math.min(origin,audio.start);audio.presentationEnd=audio.start+audio.samples.length*1024*90000/audio.timescale;}
   const duration=uint(Math.round(Math.max(...tracks.map(track=>track.presentationEnd))-origin));
   const mvhd=full('mvhd',join([u32(0,0,90000,duration,65536),u16(256,0),new Uint8Array(8),matrix,new Uint8Array(24),u32(tracks.length+1)]));
   const ftyp=box('ftyp',ascii('isom'),u32(512),ascii('isomiso2avc1mp41'));
-  let moov=box('moov',mvhd,...tracks.map((track,i)=>trackBox(track,i+1,origin,0))),at=ftyp.length+moov.length+8;
-  const chunks=[];moov=box('moov',mvhd,...tracks.map((track,i)=>{const start=at;for(const sample of track.samples){chunks.push(sample.data);at+=sample.data.length;}return trackBox(track,i+1,origin,start);}));
+  const built=tracks.map((track,i)=>trackBox(track,i+1,origin));
+  const moovSize=8+mvhd.length+built.reduce((n,entry)=>n+entry.bytes.length,0);
+  let at=ftyp.length+moovSize+8;
+  const chunks=[];
+  for(let i=0;i<tracks.length;i++){
+    dv(built[i].bytes).setUint32(built[i].stcoOffset,uint(at));
+    for(const sample of tracks[i].samples){chunks.push(sample.data);at+=sample.data.length;}
+  }
+  const moov=box('moov',mvhd,...built.map(entry=>entry.bytes));
   if(at>maxBytes)fail('出力MP4が容量上限を超えます。');
   return new Blob([ftyp,moov,u32(at-ftyp.length-moov.length),ascii('mdat'),...chunks],{type:'video/mp4'});
 }

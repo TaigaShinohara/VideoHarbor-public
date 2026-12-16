@@ -1,4 +1,4 @@
-import { isImageResource, isLocalNetworkURL, isUnsupportedSiteURL, mediaKind, mergeItems, UNSUPPORTED_SITE_MESSAGE } from './utils.js';
+import { isImageResource, isLocalNetworkURL, isUnsupportedSiteURL, mediaKind, UNSUPPORTED_SITE_MESSAGE } from './utils.js';
 
 export const DISCOVERY_VERSION = 2;
 const LIMIT = 500, VIDEO_LIMIT = 100, PREVIOUS_LIMIT = 100;
@@ -90,24 +90,52 @@ export function discoverySnapshot(state, results, now = Date.now()) {
     }
     for (const notice of result.notices || []) notices.add(notice);
   }
+  const confidence = {video:5,'player-config':4,metadata:3,embed:3,'loaded-resource':2,link:1};
+  const repScore = entry => (entry.playing ? 100 : 0)+(entry.visible ? 10 : 0)+(entry.source === 'video' ? 1 : 0);
   const grouped = new Map();
   for (const item of incoming) {
-    const old = grouped.get(item.url);
-    const merged = mergeItems(old ? [old] : [],[item])[0];
-    merged.occurrences = [...new Map([...(old?.occurrences || []),...item.occurrences].map(entry => [entry.id,entry])).values()].slice(0,32);
-    merged.discovery = merged.occurrences.some(entry => entry.origin === 'dom') ? 'current-dom' : 'loaded-history';
-    merged.playing = merged.occurrences.some(entry => entry.playing);
-    merged.visible = merged.occurrences.some(entry => entry.visible);
-    const representative = [...merged.occurrences].sort((a,b) => (b.playing ? 100 : 0)+(b.visible ? 10 : 0)+(b.source === 'video' ? 1 : 0)-((a.playing ? 100 : 0)+(a.visible ? 10 : 0)+(a.source === 'video' ? 1 : 0)))[0];
+    let bucket = grouped.get(item.url);
+    if (!bucket) {
+      const occMap = new Map();
+      for (const entry of item.occurrences) if (occMap.size < 32 || occMap.has(entry.id)) occMap.set(entry.id, entry);
+      grouped.set(item.url, {merged:{...item}, occMap});
+    } else {
+      const old = bucket.merged, merged = {...old, ...item};
+      for (const key of ['width','height']) if (key in old || key in item) merged[key] = Math.max(old[key] || 0, item[key] || 0);
+      if (old.mediaHint) merged.mediaHint = true;
+      if (old.mime && (!item.mime || (confidence[old.source] || 0) > (confidence[item.source] || 0))) merged.mime = old.mime;
+      if ((confidence[old.source] || 0) > (confidence[item.source] || 0)) merged.source = old.source;
+      bucket.merged = merged;
+      for (const entry of item.occurrences) if (bucket.occMap.size < 32 || bucket.occMap.has(entry.id)) bucket.occMap.set(entry.id, entry);
+    }
+  }
+  const mergedList = [];
+  for (const {merged, occMap} of grouped.values()) {
+    const occurrences = [...occMap.values()];
+    merged.occurrences = occurrences;
+    let hasDom = false, playing = false, visible = false, representative = occurrences[0], bestScore = repScore(representative);
+    for (let i = 0; i < occurrences.length; i++) {
+      const entry = occurrences[i];
+      if (entry.origin === 'dom') hasDom = true;
+      if (entry.playing) playing = true;
+      if (entry.visible) visible = true;
+      if (i > 0) {
+        const score = repScore(entry);
+        if (score > bestScore) { bestScore = score; representative = entry; }
+      }
+    }
+    merged.discovery = hasDom ? 'current-dom' : 'loaded-history';
+    merged.playing = playing;
+    merged.visible = visible;
     for (const key of ['frameId','documentId','frameToken','elementToken','documentURL','videoRef','configRef','title','duration']) {
       delete merged[key];
       if (representative[key] !== undefined) merged[key]=representative[key];
     }
     delete merged.previewDataURL;
     merged.type = kindFor(merged);
-    grouped.set(item.url,merged);
+    mergedList.push(merged);
   }
-  const ordered = [...grouped.values()].sort((a,b) => priority(b,previousURLs)-priority(a,previousURLs));
+  const ordered = mergedList.sort((a,b) => priority(b,previousURLs)-priority(a,previousURLs));
   const items = ordered.slice(0,LIMIT), omitted = Math.max(0,ordered.length-LIMIT);
   if (omitted) notices.add(`${omitted}件を省略しました。再生中・表示中・現在のページ・新しい候補を優先して500件まで表示します。`);
   const currentURLs = new Set(items.map(item => item.url));

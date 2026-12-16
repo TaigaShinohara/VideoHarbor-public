@@ -2,6 +2,9 @@
 // URL/timeline semantics: https://dashif.org/Guidelines-TimingModel/
 import {IDLE_TIMEOUT,operationWait,responseWithin} from './operation-wait.js';
 const MANIFEST_LIMIT = 1048576, SEGMENT_LIMIT = 5000;
+const utf8Decoder = new TextDecoder('utf-8', { fatal: true });
+const XML_WS_RE = /\s+/y;
+const XML_ATTR_RE = /([A-Za-z_][\w:.-]*)\s*=\s*(["'])/y;
 const fail = message => new Error(message);
 // Count expanded URLs before appending: a short template must not multiply a
 // long RepresentationID/BaseURL into hundreds of MiB. Two tracks <= 8 MiB.
@@ -16,6 +19,7 @@ function safeURL(value,base) {
   url.hash='';return url.href;
 }
 function unescapeXML(value) {
+  if (!value.includes('&')) return value;
   if (/&(?!(?:amp|lt|gt|quot|apos|#\d+|#x[0-9a-fA-F]+);)/.test(value)) throw fail('DASHのXMLエンティティには対応していません。');
   return value.replace(/&(amp|lt|gt|quot|apos|#\d+|#x[0-9a-fA-F]+);/g,(_,name)=>{
     const known={amp:'&',lt:'<',gt:'>',quot:'"',apos:"'"};if(known[name])return known[name];
@@ -58,10 +62,12 @@ function parseXML(text) {
     const qualified=match[1],attrs=Object.create(null);let position=qualified.length;
     if(!/^[A-Za-z_][\w.-]*(?::[A-Za-z_][\w.-]*)?$/.test(qualified))throw fail('DASHのXML名前空間が不正です。');
     while(position<body.length) {
-      const whitespace=/^\s+/.exec(body.slice(position));if(!whitespace)throw fail('DASHのXML属性の区切りが不正です。');position+=whitespace[0].length;
+      XML_WS_RE.lastIndex=position;
+      const whitespace=XML_WS_RE.exec(body);if(!whitespace)throw fail('DASHのXML属性の区切りが不正です。');position=XML_WS_RE.lastIndex;
       if(position===body.length)break;
-      const attr=/^([A-Za-z_][\w:.-]*)\s*=\s*(["'])/.exec(body.slice(position));if(!attr)throw fail('DASHのXML属性が不正です。');
-      position+=attr[0].length;const close=body.indexOf(attr[2],position);if(close<0 || body.slice(position,close).includes('<'))throw fail('DASHのXML属性が不正です。');
+      XML_ATTR_RE.lastIndex=position;
+      const attr=XML_ATTR_RE.exec(body);if(!attr)throw fail('DASHのXML属性が不正です。');
+      position=XML_ATTR_RE.lastIndex;const close=body.indexOf(attr[2],position);if(close<0 || body.slice(position,close).includes('<'))throw fail('DASHのXML属性が不正です。');
       if(Object.hasOwn(attrs,attr[1]))throw fail('DASHのXML属性が重複しています。');
       if(!/^[A-Za-z_][\w.-]*(?::[A-Za-z_][\w.-]*)?$/.test(attr[1]))throw fail('DASHのXML名前空間が不正です。');
       if(attr[1]==='xml:base' || /:href$/.test(attr[1]))throw fail('外部参照を使うDASHには対応していません。');
@@ -220,12 +226,13 @@ function buildTrack(candidate,periodDuration,work) {
 }
 async function readManifest(url,fetchResource,signal,timeout) {
   abort(signal);const response=await responseWithin(fetchResource,url,{signal},timeout);
-  if(signal?.aborted)void response.body?.cancel().catch(()=>{});
+  const dropBody=()=>void response?.body?.cancel().catch(()=>{});
+  if(signal?.aborted)dropBody();
   abort(signal);
-  if(!response?.ok)throw fail(`DASH配信元から取得できません（HTTP ${Number(response?.status) || 'エラー'}）。`);
-  if(response.status===206)throw fail('DASH配信リストの一部だけが返されました。保存を中断しました。');
-  if(/^(text\/html|application\/(?:json|xhtml\+xml))/i.test(response.headers.get('content-type') || ''))throw fail('動画ではない応答が返されました。サイトの認証やアクセス制限を確認してください。');
-  if(Number(response.headers.get('content-length'))>MANIFEST_LIMIT){await response.body?.cancel();throw fail('DASH配信リストが大きすぎます（最大1 MiB）。');}
+  if(!response?.ok){dropBody();throw fail(`DASH配信元から取得できません（HTTP ${Number(response?.status) || 'エラー'}）。`);}
+  if(response.status===206){dropBody();throw fail('DASH配信リストの一部だけが返されました。保存を中断しました。');}
+  if(/^(text\/html|application\/(?:json|xhtml\+xml))/i.test(response.headers.get('content-type') || '')){dropBody();throw fail('動画ではない応答が返されました。サイトの認証やアクセス制限を確認してください。');}
+  if(Number(response.headers.get('content-length'))>MANIFEST_LIMIT){await response.body?.cancel().catch(()=>{});throw fail('DASH配信リストが大きすぎます（最大1 MiB）。');}
   const reader=response.body?.getReader();if(!reader)throw fail('DASH配信リストを読み取れません。');
   const parts=[];let size=0;
   const cancel=()=>{reader.cancel().catch(()=>{});};signal?.addEventListener('abort',cancel,{once:true});
@@ -234,8 +241,10 @@ async function readManifest(url,fetchResource,signal,timeout) {
       if(!(value instanceof Uint8Array))throw fail('DASH配信データの形式が不正です。');size+=value.byteLength;if(size>MANIFEST_LIMIT)throw fail('DASH配信リストが大きすぎます（最大1 MiB）。');parts.push(value);}
   } catch(error){await reader.cancel().catch(()=>{});throw error;}
   finally {signal?.removeEventListener('abort',cancel);reader.releaseLock();}
-  const bytes=new Uint8Array(size);let offset=0;for(const part of parts){bytes.set(part,offset);offset+=part.length;}
-  let text;try{text=new TextDecoder('utf-8',{fatal:true}).decode(bytes);}catch{throw fail('DASH配信リストの文字コードを読み取れません。');}
+  let bytes;
+  if(parts.length===1 && parts[0].byteOffset===0 && parts[0].byteLength===parts[0].buffer.byteLength) bytes=parts[0];
+  else {bytes=new Uint8Array(size);let offset=0;for(const part of parts){bytes.set(part,offset);offset+=part.length;}}
+  let text;try{text=utf8Decoder.decode(bytes);}catch{throw fail('DASH配信リストの文字コードを読み取れません。');}
   return {mpd:parseXML(text),url:response.url ? safeURL(response.url) : url};
 }
 export async function prepareDASH(url,fetchResource,{signal,idleTimeout=IDLE_TIMEOUT}={}) {

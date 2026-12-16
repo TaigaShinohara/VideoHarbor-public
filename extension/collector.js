@@ -14,7 +14,7 @@ export function collect(previousURLs = []) {
   // media URLs are not needed in the recording selector or session snapshot.
   local.videoSources = new Map();
   const previous = new Set(Array.isArray(previousURLs) ? previousURLs : []);
-  let context = {}, configSequence = 0, previewCount = 0;
+  let context = {}, currentEl = null, currentContext = null, configSequence = 0, previewCount = 0;
   const documentURL = document.URL || document.defaultView?.location?.href || document.baseURI;
   const tokenFor = el => {
     if (!local.refs.has(el)) local.refs.set(el,`${local.token}:${++local.next}`);
@@ -39,6 +39,14 @@ export function collect(previousURLs = []) {
       }
     } catch { /* Detached or unusual DOM nodes may not expose layout. */ }
     return info;
+  };
+  // Defer expensive layout/style reads until an element actually yields a candidate or frame.
+  const getContext = () => {
+    if (currentEl) {
+      if (!currentContext) currentContext = observed(currentEl);
+      return currentContext;
+    }
+    return context;
   };
   const rank = item => (item.playing ? 100000 : 0)+(item.visible ? 10000 : 0)
     +(item.discovery === 'loaded-history' ? 0 : 1000)+(!previous.has(item.url) ? 100 : 0)+(confidence[item.source] || 0);
@@ -83,7 +91,7 @@ export function collect(previousURLs = []) {
     return false;
   };
   let visited = 0, jsonBytes = 0, jsonNodes = 0, scriptConfigs = 0;
-  const decodeHTML = value => value.replace(/&(?:amp|quot|apos|lt|gt|#(?:x[0-9a-f]+|\d+));/gi,entity => {
+  const decodeHTML = value => !value.includes('&') ? value : value.replace(/&(?:amp|quot|apos|lt|gt|#(?:x[0-9a-f]+|\d+));/gi,entity => {
     const named = {'&amp;':'&','&quot;':'"','&apos;':"'",'&lt;':'<','&gt;':'>'};
     if (named[entity.toLowerCase()]) return named[entity.toLowerCase()];
     const code = /^&#x/i.test(entity) ? parseInt(entity.slice(3,-1),16) : Number(entity.slice(2,-1));
@@ -100,7 +108,8 @@ export function collect(previousURLs = []) {
       let path = u.pathname;
       try { path = decodeURIComponent(path); } catch { /* Use the literal path for malformed encoding. */ }
       if (/^image\//i.test((metadata.mime || '').trim()) || (/^https?:$/.test(u.protocol) && /\.(avif|bmp|gif|heic|heif|ico|jpe?g|jfif|png|svg|tiff?|webp)$/i.test(path))) return;
-      const old = items.get(url), info = {...context,...metadata};
+      const ctx = getContext();
+      const old = items.get(url), info = {...ctx,...metadata};
       const source = old && (confidence[old.source] || 0) > (confidence[metadata.source] || 0) ? old.source : metadata.source;
       const keepMIME = old?.mime && (confidence[old.source] || 0) > (confidence[metadata.source] || 0);
       const occurrence = {...info,id:`${info.elementToken || local.token}:${metadata.source || 'unknown'}:${fingerprint(url)}`};
@@ -123,7 +132,7 @@ export function collect(previousURLs = []) {
         items.delete(worst.url);
       }
       items.set(url,item);
-      if (info.previewDataURL) delete context.previewDataURL;
+      if (info.previewDataURL) delete ctx.previewDataURL;
     } catch { /* Ignore malformed/unusable page values. */ }
   };
   const addFrame = (raw, base) => {
@@ -132,16 +141,22 @@ export function collect(previousURLs = []) {
       const u = new URL(decodeHTML(raw),base); u.hash = '';
       if (!/^https?:$/.test(u.protocol) || u.username || u.password || u.hostname.includes('*') || u.href.length > 16384) return;
       if (isIgnoredFrameHost(u.hostname)) return;
-      const id = `${context.elementToken || local.token}:${u.href}`;
+      const ctx = getContext();
+      const id = `${ctx.elementToken || local.token}:${u.href}`;
       if (frames.size < FRAME_LIMIT || frames.has(id)) {
-        const locatable=['IFRAME','FRAME','OBJECT','EMBED'].includes(context.elementTag);
-        const frame={...context,url:u.href,locatable,hintSource:locatable ? 'element' : 'metadata'};
+        const locatable=['IFRAME','FRAME','OBJECT','EMBED'].includes(ctx.elementTag);
+        const frame={...ctx,url:u.href,locatable,hintSource:locatable ? 'element' : 'metadata'};
         if (!locatable) for (const key of ['elementToken','title','position','visible','visibilityScope']) delete frame[key];
         frames.set(id,frame);
       }
       else if (!frames.has(id)) notices.add('埋め込みページの候補は32件までです。');
     } catch { /* Ignore unusable iframe URLs. */ }
   };
+  const videoFieldEntries = Object.entries({
+    video_url:'',videoUrl:'',video_src:'',videoSrc:'',playbackUrl:'',
+    mp4:'video/mp4',hls:'application/vnd.apple.mpegurl',hlsUrl:'application/vnd.apple.mpegurl',hls_url:'application/vnd.apple.mpegurl',hlsManifestUrl:'application/vnd.apple.mpegurl',
+    dash:'application/dash+xml',dashUrl:'application/dash+xml',dash_url:'application/dash+xml',dashManifestUrl:'application/dash+xml',
+  });
   // Parse only explicit JSON media configuration, never page JavaScript or arbitrary URL strings.
   const walkJSON = (value,base,depth = 0,source = 'player-config',mediaList = false,group = null) => {
     if (!value || typeof value !== 'object' || depth > 10) return;
@@ -153,7 +168,7 @@ export function collect(previousURLs = []) {
       }
       return;
     }
-    const configRef = group?.configRef || `${context.elementToken || local.token}:config:${++configSequence}`;
+    const configRef = group?.configRef || `${getContext().elementToken || local.token}:config:${++configSequence}`;
     const configMeta = {...(group || {}),configRef};
     const label = typeof value.name === 'string' ? value.name : typeof value.title === 'string' ? value.title : '';
     if (label) configMeta.title = label.trim().slice(0,160);
@@ -169,12 +184,7 @@ export function collect(previousURLs = []) {
       const url = value[key];
       if (typeof url === 'string' && (mediaSuffix.test(url) || videoMIME.test(mime))) add(url,{...configMeta,source,mime:imageMIME || (videoMIME.test(mime) ? mime : ''),mediaHint:true},base);
     }
-    const videoFields = {
-      video_url:'',videoUrl:'',video_src:'',videoSrc:'',playbackUrl:'',
-      mp4:'video/mp4',hls:'application/vnd.apple.mpegurl',hlsUrl:'application/vnd.apple.mpegurl',hls_url:'application/vnd.apple.mpegurl',hlsManifestUrl:'application/vnd.apple.mpegurl',
-      dash:'application/dash+xml',dashUrl:'application/dash+xml',dash_url:'application/dash+xml',dashManifestUrl:'application/dash+xml',
-    };
-    for (const [key,type] of Object.entries(videoFields)) if (typeof value[key] === 'string') {
+    for (const [key,type] of videoFieldEntries) if (typeof value[key] === 'string') {
       add(value[key],{...configMeta,source,mime:imageMIME || type || (videoMIME.test(mime) ? mime : ''),mediaHint:true},base);
     }
     // Traverse bounded objects to find nested sources and VideoObjects, but do not treat
@@ -297,18 +307,19 @@ export function collect(previousURLs = []) {
       for (const el of root.querySelectorAll('*')) {
         if (++visited > NODE_LIMIT) { notices.add('要素数が多いため取得を12000要素に制限しました。'); return; }
         const base = el.baseURI || doc.baseURI, tag = el.tagName;
-        context = observed(el);
+        currentEl = el; currentContext = null;
         if (tag === 'VIDEO') {
-          context.videoRef = context.elementToken;
-          if (Number.isFinite(el.duration) && el.duration >= 0) context.duration = el.duration;
-          if (typeof el.paused === 'boolean') context.playing = !el.paused && !el.ended;
+          const ctx = getContext();
+          ctx.videoRef = ctx.elementToken;
+          if (Number.isFinite(el.duration) && el.duration >= 0) ctx.duration = el.duration;
+          if (typeof el.paused === 'boolean') ctx.playing = !el.paused && !el.ended;
           const mediaHost = raw => {
             if (typeof raw !== 'string' || !raw.trim()) return '';
             try { return new URL(decodeHTML(raw), base).hostname; } catch { return ''; }
           };
           const youtubeElement = [el.currentSrc, el.getAttribute('src'), ...Array.from(el.querySelectorAll('source'), node => node.getAttribute('src'))]
             .some(raw => isYouTubeHost(mediaHost(raw)));
-          if (!youtubeElement && context.visible && el.readyState >= 2 && el.videoWidth > 0 && el.videoHeight > 0 && previewCount < 8) {
+          if (!youtubeElement && ctx.visible && el.readyState >= 2 && el.videoWidth > 0 && el.videoHeight > 0 && previewCount < 8) {
             previewCount++;
             try {
               const canvas = doc.createElement('canvas');
@@ -316,11 +327,11 @@ export function collect(previousURLs = []) {
               canvas.width=Math.max(1,Math.round(el.videoWidth*scale));canvas.height=Math.max(1,Math.round(el.videoHeight*scale));
               canvas.getContext('2d').drawImage(el,0,0,canvas.width,canvas.height);
               const preview = canvas.toDataURL('image/jpeg',0.55);
-              if (/^data:image\/jpeg;base64,/.test(preview) && preview.length <= 32768) {context.previewDataURL=preview;}
+              if (/^data:image\/jpeg;base64,/.test(preview) && preview.length <= 32768) {ctx.previewDataURL=preview;}
             } catch { /* Cross-origin/tainted videos remain usable without a preview. */ }
           }
           const meta = {width:el.videoWidth || 0,height:el.videoHeight || 0,source:'video',mediaHint:true,mime:el.getAttribute('type') || ''};
-          const video = {...context,source:'video',width:meta.width,height:meta.height,
+          const video = {...ctx,source:'video',width:meta.width,height:meta.height,
             readyState:Number.isInteger(el.readyState) ? el.readyState : 0,
             paused:typeof el.paused === 'boolean' ? el.paused : true,ended:Boolean(el.ended)};
           if (!youtubeElement && videoElements.size >= VIDEO_LIMIT) {
@@ -368,7 +379,6 @@ export function collect(previousURLs = []) {
         if (tag !== 'VIDEO') for (const key of ['data-video-src','data-hls','data-dash']) {
           const raw = el.getAttribute(key); if (raw) add(raw,{source:'player-config',mediaHint:true,mime:key === 'data-hls' ? 'application/vnd.apple.mpegurl' : key === 'data-dash' ? 'application/dash+xml' : ''},base);
         }
-        if (el.shadowRoot) walk(el.shadowRoot);
         if (tag === 'IFRAME' || tag === 'FRAME') {
           for (const key of ['src','data-src']) {
             const raw = el.getAttribute(key);
@@ -377,9 +387,11 @@ export function collect(previousURLs = []) {
           }
           // Child documents are collected only by their own allFrames injection.
         }
+        if (el.shadowRoot) walk(el.shadowRoot);
       }
     };
     walk(doc);
+    currentEl = null; currentContext = null;
     context = {frameToken:local.token,documentURL,origin:'performance'};
     try {
       for (const entry of (view?.performance?.getEntriesByType('resource') || []).slice(-1000)) {
