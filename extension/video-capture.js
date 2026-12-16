@@ -95,10 +95,17 @@ class VideoCapture extends EventTarget {
           || base64.length !== 4 * Math.ceil(size / 3) || !/^[A-Za-z0-9+/]*={0,2}$/.test(base64)) {
           throw new Error('動画データの順序または容量を確認できませんでした。');
         }
-        const raw = atob(base64);
-        if (raw.length !== size) throw new Error('動画データの長さを確認できませんでした。');
-        const bytes = new Uint8Array(size);
-        for (let index = 0; index < size; index++) bytes[index] = raw.charCodeAt(index);
+        let bytes;
+        if (typeof Uint8Array.fromBase64 === 'function') {
+          try { bytes = Uint8Array.fromBase64(base64); }
+          catch { throw new Error('動画データの長さを確認できませんでした。'); }
+          if (bytes.byteLength !== size) throw new Error('動画データの長さを確認できませんでした。');
+        } else {
+          const raw = atob(base64);
+          if (raw.length !== size) throw new Error('動画データの長さを確認できませんでした。');
+          bytes = new Uint8Array(size);
+          for (let index = 0; index < size; index++) bytes[index] = raw.charCodeAt(index);
+        }
         const event = new Event('dataavailable'); event.data = new Blob([bytes], {type: this.mimeType});
         this.dispatchEvent(event); this.ack = sequence;
       }

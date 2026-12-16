@@ -747,20 +747,29 @@ export class RecorderController {
 
   _retainURLUntilTerminal(id, url) {
     // A search API failure does not prove the download stopped. Keep its Blob URL valid.
+    let done = false;
     let checking = false;
+    const release = () => {
+      if (done) return;
+      done = true;
+      clearInterval(timer);
+      chrome.downloads?.onChanged?.removeListener(changed);
+      URL.revokeObjectURL(url);
+    };
+    const changed = (delta) => {
+      if (delta.id === id && ['complete', 'interrupted'].includes(delta.state?.current)) release();
+    };
     const check = async () => {
-      if (checking) return;
+      if (done || checking) return;
       checking = true;
       try {
         const [item] = await chrome.downloads.search({ id });
-        if (!item || ['complete', 'interrupted'].includes(item.state)) {
-          clearInterval(timer);
-          URL.revokeObjectURL(url);
-        }
+        if (!item || ['complete', 'interrupted'].includes(item.state)) release();
       } catch { /* Retry while the page remains open. */ }
       finally { checking = false; }
     };
     const timer = setInterval(check, 2000);
+    chrome.downloads?.onChanged?.addListener(changed);
     void check();
   }
 

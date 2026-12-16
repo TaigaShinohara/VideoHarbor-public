@@ -190,7 +190,7 @@ export class MediaSaver {
       result.origins=error.origins;
       result.message=operation.controller.signal.aborted ? '保存を停止しました。' : publicError(error);
     } finally {
-      if(operation.wakeLock)void Promise.resolve().then(()=>operation.wakeLock.release()).catch(()=>{});
+      if(operation.wakeLock){const lock=operation.wakeLock;operation.wakeLock=null;void Promise.resolve().then(()=>lock.release()).catch(()=>{});}
       operation.controller.abort();operation.processor?.close();
       // Cleanup must not strand Stop when the source frame is frozen. Its token
       // and deadline also reject an old result if that frame later resumes.
@@ -208,16 +208,19 @@ export class MediaSaver {
   }
   waitForDownload(id) {
     return new Promise((resolve,reject)=> {
-      let done=false,checking=false;
+      let done=false,checking=false,failures=0;
       const finish=(error)=>{if(done)return;done=true;clearInterval(timer);chrome.downloads.onChanged.removeListener(changed);error ? reject(error) : resolve();};
       const changed=delta=>{if(delta.id!==id)return;if(delta.state?.current==='complete')finish();else if(delta.state?.current==='interrupted')finish(new Error('ダウンロードが中断されました。保存先を確認して再試行してください。'));};
       const check=async()=> {
         if(done || checking)return;checking=true;
         try {
           const [item]=await chrome.downloads.search({id});
+          failures=0;
           if(!item)finish(new Error('ダウンロード履歴を確認できません。保存先を確認してください。'));
           else if(['complete','interrupted'].includes(item.state))changed({id,state:{current:item.state}});
-        } catch { /* An API error is not a terminal download; retain its object URL and reconcile. */ }
+        } catch {
+          if(++failures>=20)finish(new Error('ダウンロードの完了を確認できませんでした。保存先を確認して再試行してください。'));
+        }
         finally {checking=false;}
       };
       const timer=setInterval(check,500);chrome.downloads.onChanged.addListener(changed);void check();

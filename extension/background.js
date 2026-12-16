@@ -15,7 +15,8 @@ const POLL_IDLE_MS = 150, POLL_RETRY_MS = 500;
 const delay = ms => new Promise(resolve=>setTimeout(resolve,ms));
 // storage.session holds about 10 MB for all workspaces (at most four, plus closed queues).
 const DISCOVERY_BYTES = 1536 * 1024, HISTORY_BYTES = 256 * 1024;
-const byteLength = value => new TextEncoder().encode(JSON.stringify(value) ?? '').length;
+const textEncoder = new TextEncoder();
+const byteLength = value => textEncoder.encode(JSON.stringify(value) ?? '').length;
 const sessionStore = (typeof chrome !== 'undefined' && chrome.storage?.session)
   ? chrome.storage.session
   : ((typeof chrome !== 'undefined' && chrome.storage?.local) || {
@@ -218,10 +219,12 @@ async function scan(state) {
   const snapshot = discoverySnapshot(state,collected);
   // Resolve all grants before replacing the snapshot. No partial result survives
   // a permission failure, navigation, or detached source tab.
+  const stateOrigin = new URL(state.url).origin;
   snapshot.frames = (await Promise.all(snapshot.frames.map(async frame=> {
-    const url=new URL(frame.url);
+    let url;
+    try { url=new URL(frame.url); } catch { return null; }
     const pattern=`${url.protocol}//${url.hostname}/*`;
-    return url.origin===new URL(state.url).origin || await chrome.permissions.contains({origins:[pattern]}) ? null : frame;
+    return url.origin===stateOrigin || await chrome.permissions.contains({origins:[pattern]}) ? null : frame;
   }))).filter(Boolean);
   const after = await liveTab(state.tabId);
   if (!after || after.url !== state.url) throw new Error('元ページが閉じられたか移動しました。そのページで拡張アイコンを押し直してください。');
@@ -507,7 +510,7 @@ chrome.tabs.onRemoved.addListener(tabId => {
   closed.catch(()=>{});
   serial(async()=> {
     const lock = (await sessionStore.get('captureLock')).captureLock;
-    if(lock?.tabId === tabId) await sessionStore.remove('captureLock');
+    if(lock?.tabId === tabId) { await closeVideoSource(lock); await sessionStore.remove('captureLock'); }
     for(const state of await closed) if(active(state)) await pump(state);
   }).catch(()=>{});
 });
@@ -521,7 +524,7 @@ chrome.tabs.onReplaced?.addListener((addedTabId, removedTabId) => {
       await save(state);
     }
     const lock = (await sessionStore.get('captureLock')).captureLock;
-    if(lock?.tabId === removedTabId) await sessionStore.remove('captureLock');
+    if(lock?.tabId === removedTabId) { await closeVideoSource(lock); await sessionStore.remove('captureLock'); }
   }).catch(()=>{});
 });
 // Without storage.session (Safari) the fallback survives restarts, including page URLs

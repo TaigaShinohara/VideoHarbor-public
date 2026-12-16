@@ -4,7 +4,7 @@
 const LIMIT = 268435456;
 const fail = message => { throw new Error(`MP4を結合できません。${message}`); };
 const view = bytes => new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-const typeAt = (bytes, at) => String.fromCharCode(...bytes.subarray(at, at + 4));
+const typeAt = (bytes, at) => String.fromCharCode(bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]);
 const ENCRYPTED = new Set(['encv','enca','sinf','schi','schm','tenc','pssh','senc','saiz','saio','uuid']);
 const PADDING = new Set(['free','skip']);
 
@@ -67,12 +67,12 @@ function rescaleEdits(bytes, edts, from, to, shift, budget) {
   if (elst.end - elst.data < 8) fail('編集情報が途中で終わっています。');
   const count = view(bytes).getUint32(elst.data+4), width = version ? 20 : 12;
   if (count > 16 || elst.end - elst.data !== 8 + count * width) fail('編集情報の構成が未対応です。');
-  const result = copy(bytes,edts), edits = [];
+  const result = copy(bytes,edts), edits = [], data = view(bytes), outData = view(result);
   for (let i=0;i<count;i++) {
     const at=elst.data+8+i*width, mediaAt=at+(version ? 8 : 4);
-    let mediaTime=version ? view(bytes).getBigInt64(mediaAt) : BigInt(view(bytes).getInt32(mediaAt));
-    const duration=uintDuration(bytes,at,version);
-    if (mediaTime < -1n || view(bytes).getInt16(mediaAt+(version ? 8 : 4)) !== 1 || view(bytes).getInt16(mediaAt+(version ? 10 : 6)) !== 0) fail('等速再生以外の編集情報には対応していません。');
+    let mediaTime=version ? data.getBigInt64(mediaAt) : BigInt(data.getInt32(mediaAt));
+    const duration=version ? data.getBigUint64(at) : BigInt(data.getUint32(at));
+    if (mediaTime < -1n || data.getInt16(mediaAt+(version ? 8 : 4)) !== 1 || data.getInt16(mediaAt+(version ? 10 : 6)) !== 0) fail('等速再生以外の編集情報には対応していません。');
     const converted=scale(duration,from,to);
     setDuration(result,at-edts.start,version,converted);
     // An edit that points into the original timeline moves with it (shift is
@@ -80,7 +80,7 @@ function rescaleEdits(bytes, edts, from, to, shift, budget) {
     // already relative to the first sample and stay as they are.
     if (shift && mediaTime >= shift) {
       mediaTime -= shift;
-      if (version) view(result).setBigInt64(mediaAt-edts.start,mediaTime); else view(result).setInt32(mediaAt-edts.start,Number(mediaTime));
+      if (version) outData.setBigInt64(mediaAt-edts.start,mediaTime); else outData.setInt32(mediaAt-edts.start,Number(mediaTime));
     }
     edits.push({duration:converted,mediaTime});
   }
@@ -194,12 +194,13 @@ function tfhdInfo(bytes,tfhd,track) {
   return {duration,size,idAt:tfhd.data+4};
 }
 function fragment(bytes,moof,mdats,track,budget) {
+  const data=view(bytes);
   const list=children(bytes,moof,budget);allowed(list,['mfhd','traf']);
   const mfhd=one(list,'mfhd');full(bytes,mfhd);exact(mfhd,8);
   const traf=children(bytes,one(list,'traf'),budget);allowed(traf,['tfhd','tfdt','trun','sdtp',...GROUPS]);
   for(const group of traf.filter(box=>GROUPS.has(box.type)))sampleGroup(bytes,group);
   const tfhd=one(traf,'tfhd'),defaults=tfhdInfo(bytes,tfhd,track),tfdt=one(traf,'tfdt'),dt=full(bytes,tfdt,[0,1]);exact(tfdt,dt.version ? 12 : 8);
-  const time=dt.version ? view(bytes).getBigUint64(tfdt.data+4) : BigInt(view(bytes).getUint32(tfdt.data+4));
+  const time=dt.version ? data.getBigUint64(tfdt.data+4) : BigInt(data.getUint32(tfdt.data+4));
   if(time<track.end)fail('トラック内のfragmentが時間的に重複・逆行しています。');
   const runs=traf.filter(box=>box.type==='trun');if(!runs.length)fail('fragmentにサンプルがありません。');
   const ranges=[];let nextOffset,duration=0n,totalSamples=0;
@@ -207,22 +208,23 @@ function fragment(bytes,moof,mdats,track,budget) {
     const {flags,version}=full(bytes,run,[0,1],null);if(flags&~0xf05)fail('サンプル区間のフラグが未対応です。');
     if((flags&4)&&(flags&0x400))fail('サンプルフラグの構成が不正です。');
     if(run.end-run.data<8)fail('サンプル区間が途中で終わっています。');
-    const count=view(bytes).getUint32(run.data+4);totalSamples+=count;budget.samples+=count;
+    const count=data.getUint32(run.data+4);totalSamples+=count;budget.samples+=count;
     if(!count || count>1000000 || budget.samples>4000000)fail('サンプル数が空か上限を超えています。');
     let at=run.data+8,offset=nextOffset;
-    if(flags&1){if(run.end-at<4)fail('サンプル位置が不正です。');offset=moof.start+view(bytes).getInt32(at);at+=4;}
+    if(flags&1){if(run.end-at<4)fail('サンプル位置が不正です。');offset=moof.start+data.getInt32(at);at+=4;}
     if(offset===undefined)fail('最初のサンプル区間にはmoof相対位置が必要です。');
     if(flags&4)at+=4;
-    const width=4*Number(Boolean(flags&0x100))+4*Number(Boolean(flags&0x200))+4*Number(Boolean(flags&0x400))+4*Number(Boolean(flags&0x800));
+    const hasDur=Boolean(flags&0x100),hasSize=Boolean(flags&0x200),hasFlags=Boolean(flags&0x400),hasCts=Boolean(flags&0x800);
+    const width=4*(Number(hasDur)+Number(hasSize)+Number(hasFlags)+Number(hasCts));
     if(run.end-at!==count*width)fail('サンプル区間のデータ長が不正です。');
     let length=0;
     for(let i=0;i<count;i++) {
       let sampleDuration=defaults.duration,sampleSize=defaults.size;
-      if(flags&0x100){sampleDuration=view(bytes).getUint32(at);at+=4;}
-      if(flags&0x200){sampleSize=view(bytes).getUint32(at);at+=4;}
-      if(flags&0x400)at+=4;
+      if(hasDur){sampleDuration=data.getUint32(at);at+=4;}
+      if(hasSize){sampleSize=data.getUint32(at);at+=4;}
+      if(hasFlags)at+=4;
       let compositionOffset=0n;
-      if(flags&0x800){compositionOffset=BigInt(version ? view(bytes).getInt32(at) : view(bytes).getUint32(at));at+=4;}
+      if(hasCts){compositionOffset=BigInt(version ? data.getInt32(at) : data.getUint32(at));at+=4;}
       if(!sampleDuration || !sampleSize)fail('サンプルの長さ・時間が不明です。');
       const presentationEnd=time+duration+compositionOffset+BigInt(sampleDuration);
       if(presentationEnd>track.presentationEnd)track.presentationEnd=presentationEnd;
