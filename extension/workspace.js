@@ -325,8 +325,8 @@ async function scan() {
     if(fromEmpty && (document.activeElement===document.body || document.activeElement===$('empty-scan'))) $($('empty').hidden ? 'download-heading' : 'empty-scan').focus({preventScroll:true});
   }
 }
-const EMPTY_TITLE='保存できる動画が見つかりませんでした';
-const EMPTY_COPY='元ページで動画を少し再生してから「もう一度探す」を押すか、画面録画をお試しください。';
+const EMPTY_TITLE=$('empty')?.querySelector('h3')?.textContent;
+const EMPTY_COPY=$('empty')?.querySelector('p')?.textContent;
 function sourceBlocked() { return Boolean(state && isUnsupportedSiteURL(state.url)); }
 function render() {
   $('notices').textContent=displayText(state.notices.join(' '));$('notices').hidden=!state.notices.length;
@@ -365,6 +365,7 @@ function setupRecording() {
   $('empty-scan').addEventListener('click',scan);
   $('record-output').addEventListener('change',()=>updateRecording(recorder.snapshot()));
   for(const input of document.querySelectorAll('[name="record-mode"]'))input.addEventListener('change',()=>updateRecording(recorder.snapshot()));
+  $('record-audio').addEventListener('change',()=>updateRecording(recorder.snapshot()));
   $('record-video').addEventListener('change',()=>updateRecording(recorder.snapshot()));
   $('locate-record-video').addEventListener('click',()=>{const reference=selectedVideo();if(reference)send('locate-video',{reference}).catch(error);});
   window.addEventListener('pagehide',()=>{void recorder.stop().catch(()=>{});});
@@ -409,11 +410,23 @@ function updateRecording(s) {
   for(const input of document.querySelectorAll('[name="record-mode"]')) input.disabled=blocked && input.value!=='display';
   const mode=document.querySelector('[name="record-mode"]:checked').value, disk=$('record-output').value==='file';
   const reference=selectedVideo();
-  let targetHint=blocked ? `${UNSUPPORTED_SITE_MESSAGE} 画面・ウィンドウの録画は引き続き使えます。` : mode==='video' ? (reference ? '録画開始に合わせて元動画を再生します。選んだ動画の映像と音声だけを録画します。' : '元ページの動画を再スキャンし、録画する動画を選んでください。') : mode==='tab' ? '元のタブ全体を録画します。タブ内の他の音も含まれます。' : '開始後に共有する対象を選びます。別のタブも選べます。';
+  const audio=$('record-audio').checked;
+  $('audio-hint').textContent=audio && mode==='video' ? '元動画の消音を解除してください。マイクは使いません。' : 'マイクは使いません。';
+  let targetHint='';
   if(s.recorderAvailable===false && s.phase==='idle') {
-    targetHint='この環境ではブラウザ内録画が制限されています。iOS/Androidの標準画面収録をご利用いただくか、「動画を保存」をお試しください。';
+    targetHint='この環境では録画できません。端末の画面収録か「動画を保存」をお試しください。';
+  } else if(blocked) {
+    targetHint=`${UNSUPPORTED_SITE_MESSAGE} 画面・ウィンドウの録画は引き続き使えます。`;
+  } else if(mode==='video') {
+    if(reference)targetHint='録画開始と同時に元動画を再生します。';
+    else if(!recordingChoices.length)targetHint='元ページで動画を再生し、再スキャンしてください。';
+  } else if(mode==='tab') {
+    if(audio)targetHint='タブ内の他の音も入ります。';
+  } else {
+    targetHint='開始時に共有する画面や別のタブを選べます。';
   }
   $('video-choice').hidden=mode!=='video';
+  $('selected-video').hidden=!reference;
   $('locate-record-video').disabled=busy || !reference;
   const thumbnail=$('record-video-image');
   const preview=reference?.previewDataURL || '';
@@ -426,6 +439,7 @@ function updateRecording(s) {
   let layoutMoved=false;
   if(s.resultReady && layout.firstElementChild!==recordStage){layout.insertBefore(recordStage,settings);layoutMoved=true;}
   else if(!s.resultReady && layout.firstElementChild!==settings){layout.insertBefore(settings,recordStage);layoutMoved=true;}
+  $('record-heading').textContent=busy ? '録画' : s.resultReady ? '録画と保存' : '録画設定';
   $('record-settings').hidden=busy || (s.resultReady && !s.resultSaved);
   document.body.classList.toggle('recording-error',s.phase==='error');
   $('record-panel').hidden=s.phase==='idle' && s.message===initialRecorderMessage;
@@ -440,6 +454,7 @@ function updateRecording(s) {
   $('output-summary').textContent=disk ? 'ファイルへ順次保存' : '停止後に保存';
   $('record-limit').textContent=disk ? '最大30分 · ファイルへ順次保存' : '最大30分 · 約256 MiBで自動停止';
   $('target-hint').textContent=targetHint;
+  $('target-hint').hidden=!targetHint;
   $('chosen-file').textContent=s.diskChosen ? `選択済み: ${s.chosenFileName || s.fileName}` : '未選択';
   $('pause-record').disabled=Boolean(s.controlPending);
   $('pause-record').hidden=!['recording','paused'].includes(s.phase);$('pause-record').textContent=s.phase==='paused' ? '再開' : '一時停止';
@@ -455,15 +470,18 @@ function updateRecording(s) {
   const showCaptureDetails=Boolean(s.method) && !['starting','awaiting-position-decision','awaiting-audio-decision'].includes(s.phase);
   $('record-metrics').hidden=!showCaptureDetails;
   $('record-description').hidden=!showCaptureDetails;
-  $('record-description').textContent=s.method ? `${s.method==='video' ? '選んだ動画のみ' : s.method==='tab' ? '元のタブ全体' : 'Chromeで選んだ共有対象'} · ${displayText(s.target || state.title)} · WebM · ${s.audio ? '音声あり' : '音声なし'}${busy ? ' · この作業タブを閉じないでください' : ''}` : '';
+  const target=displayText(s.target || state.title);
+  const source=s.method==='display' ? target : `${s.method==='video' ? '選んだ動画のみ' : '元のタブ全体'} · ${target}`;
+  $('record-description').textContent=s.method ? `${source} · WebM · ${s.audio ? '音声あり' : '音声なし'}${busy ? ' · この作業タブを閉じないでください' : ''}` : '';
   if($('record-message').textContent!==s.message) $('record-message').textContent=s.message || '';
+  $('record-message').classList.toggle('sr-only',s.summaryOnly && showCaptureDetails);
   $('record-message').hidden=!s.message || s.message===initialRecorderMessage;
   if(recorder && $('preview').srcObject!==recorder.stream) $('preview').srcObject=recorder.stream || null;
   const live=['recording','paused','awaiting-audio-decision'].includes(s.phase) && Boolean(recorder?.stream);
   $('preview').hidden=!live;$('preview-placeholder').hidden=live;$('live-badge').hidden=!(live || (s.method==='video' && ['recording','paused'].includes(s.phase)));
   $('live-label').textContent=awaiting ? '共有中 · 録画未開始' : s.phase==='paused' ? '一時停止中' : '録画中';
   const videoStage=s.method==='video' && ['starting','awaiting-position-decision','awaiting-audio-decision','recording','paused'].includes(s.phase) ? ['play',s.phase==='starting' ? '選んだ動画を確認中' : (awaiting || positionDecision) ? '録画はまだ始まっていません' : s.phase==='paused' ? '動画の録画を一時停止中' : '選んだ動画を録画中',`${s.target || reference?.title || '選んだ動画'} · 結果は停止後に確認できます。`] : null;
-  const stage=videoStage || {idle:['screen','プレビュー','録画を始めると、ここに状態が表示されます。'],starting:['refresh','共有する対象を確認','Chromeの案内に従ってください。'],finalizing:['refresh','保存を確定中','この作業タブを閉じないでください。'],saving:['refresh','ファイルを保存中','保存先を確認してください。'],ready:['download','録画できました','ファイルへ保存して完了です。'],saved:['check','保存しました','直前の録画 · WebM'],error:['info','録画・保存を確認','下のメッセージを確認してください。']}[s.phase];
+  const stage=videoStage || {starting:['refresh','共有する対象を確認','Chromeの案内に従ってください。'],finalizing:['refresh','保存を確定中','この作業タブを閉じないでください。'],saving:['refresh','ファイルを保存中','保存先を確認してください。'],ready:['download','録画できました','ファイルへ保存して完了です。'],saved:['check','保存しました','直前の録画 · WebM']}[s.phase];
   if(stage) {
     $('stage-icon').querySelector('use').setAttribute('href',`icons.svg#${stage[0]}`);
     $('stage-title').textContent=displayText(stage[1]);$('stage-hint').textContent=displayText(stage[2]);
@@ -572,7 +590,7 @@ function renderOnboarding(snap) {
   }
 
   const praiseEl = $('onboarding-praise');
-  if (lastReaction?.praise) {
+  if (transitioning && lastReaction?.praise) {
     praiseEl.textContent = lastReaction.praise;
     praiseEl.dataset.level = lastReaction.level;
     praiseEl.hidden = false;
@@ -583,6 +601,7 @@ function renderOnboarding(snap) {
 
   if (previousOnboardingPageId !== page.id) {
     previousOnboardingPageId = page.id;
+    $('onboarding-body').scrollTop = 0;
     $('onboarding-heading').focus({preventScroll: true});
   }
 }

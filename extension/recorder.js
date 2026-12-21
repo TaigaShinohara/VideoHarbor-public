@@ -2,6 +2,15 @@ import { outputName } from './filenames.js';
 import { shareFile } from './file-share.js';
 import { isUnsupportedSiteURL, UNSUPPORTED_SITE_MESSAGE } from './utils.js';
 
+// Only these exact summaries repeat the panel. Stop reasons and warnings stay visible.
+const STATUS_MESSAGES = {
+  recording: 'WebMで録画中です。',
+  silent: 'WebMで録画中です。音声は含まれていません。',
+  saved: 'ファイル保存完了。WebMの録画を保存しました。',
+  ready: '録画できました。保存してください（WebM）。',
+};
+const SUMMARY_ONLY = new Set(Object.values(STATUS_MESSAGES));
+
 const MEMORY_STOP_BYTES = 256 * 1024 * 1024;
 const WRITE_QUEUE_STOP_BYTES = 32 * 1024 * 1024;
 const MAX_ACTIVE_MS = 30 * 60 * 1000;
@@ -75,6 +84,7 @@ export class RecorderController {
       elapsed: this._session ? this._elapsed(this._session) : value?.elapsed || 0,
       fileName: value?.fileName || this._pendingOutputHandle?.name || '',
       message: this._message,
+      summaryOnly: SUMMARY_ONLY.has(this._message),
       resultReady: Boolean(this._result),
       resultSaved: Boolean(this._result?.saved),
       resultShared: Boolean(this._result?.shared),
@@ -370,7 +380,7 @@ export class RecorderController {
       this._result = null;
       this._pendingStart = null;
       this._phase = 'recording';
-      this._message = session.audio ? 'WebMで録画中です。' : 'WebMで録画中です。音声は含まれていません。';
+      this._message = session.audio ? STATUS_MESSAGES.recording : STATUS_MESSAGES.silent;
       if (op.mode === 'tab' && session.audio) this._restoreTabAudio(session);
       this._heartbeat = setInterval(() => {
         if (this._elapsed(session) >= MAX_ACTIVE_MS) {
@@ -620,7 +630,7 @@ export class RecorderController {
         : result.blob ? ' 取得済みデータを保存できます。再生できるかは未確認です。' : '';
     } else {
       this._phase = result.saved ? 'saved' : 'ready';
-      this._message = result.saved ? 'ファイル保存完了。WebMの録画を保存しました。' : '録画できました。保存してください（WebM）。';
+      this._message = result.saved ? STATUS_MESSAGES.saved : STATUS_MESSAGES.ready;
       if (session.stopReason) this._message = `${session.stopReason} ${this._message}`;
     }
     if (releaseFailed) this._message += ' 録画制御の解除を確認できませんでした。次の開始前にこの画面を開き直してください。';

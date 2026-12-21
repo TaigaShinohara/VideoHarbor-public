@@ -33,7 +33,7 @@
       </div>
     </section>
     <div class="section-heading">
-      <div><h2 tabindex="-1" id="download-heading">保存できる動画</h2></div>
+      <div><h2 tabindex="-1" id="download-heading">動画一覧</h2></div>
       <span id="count" class="count"></span>
     </div>
     <div id="direct-list" class="video-list"></div>
@@ -47,15 +47,15 @@
     </div>
     <div id="empty" class="empty" hidden>
       <span class="empty-icon"><svg class="icon" aria-hidden="true"><use href="icons.svg#video"></use></svg></span>
-      <h3>保存できる動画が見つかりませんでした</h3>
-      <p>元ページで動画を少し再生してから「もう一度探す」を押すか、画面録画をお試しください。</p>
+      <h3>保存できる動画がありません</h3>
+      <p>元ページで動画を少し再生してください。</p>
       <div class="actions">
         <button id="empty-scan" data-testid="empty-scan" class="primary"><svg class="icon" aria-hidden="true"><use href="icons.svg#refresh"></use></svg>もう一度探す</button>
-        <button id="empty-record" class="secondary"><svg class="icon" aria-hidden="true"><use href="icons.svg#record"></use></svg>録画へ切り替え</button>
+        <button id="empty-record" class="secondary"><svg class="icon" aria-hidden="true"><use href="icons.svg#record"></use></svg>録画へ</button>
       </div>
     </div>
     <div id="record-fallback" class="record-fallback" hidden>
-      <div class="fallback-lead"><svg class="icon" aria-hidden="true"><use href="icons.svg#record"></use></svg><span>保存したい動画が一覧にないときは？</span></div>
+      <div class="fallback-lead"><svg class="icon" aria-hidden="true"><use href="icons.svg#record"></use></svg><span>一覧にない動画は？</span></div>
       <button id="try-record" class="secondary small">録画を試す<svg class="icon small-icon" aria-hidden="true"><use href="icons.svg#arrow"></use></svg></button>
     </div>
     <div class="sub-sections">
@@ -71,17 +71,17 @@
       </details>
       <details id="previous-candidates" class="disclosure" hidden>
         <summary><svg class="icon" aria-hidden="true"><use href="icons.svg#refresh"></use></svg>前回の検出候補</summary>
-        <p class="hint">前回のスキャンで見つかった候補です。最新の候補とは異なる場合があります。</p>
+        <p class="hint">現在のページと異なる場合があります。</p>
         <ul id="previous-list" class="previous-list"></ul>
       </details>
       <details id="saved-files" class="disclosure" hidden>
-        <summary><svg class="icon" aria-hidden="true"><use href="icons.svg#check"></use></svg>保存済みのファイル履歴</summary>
+        <summary><svg class="icon" aria-hidden="true"><use href="icons.svg#check"></use></svg>保存履歴</summary>
         <ul id="saved-file-list" class="saved-file-list"></ul>
       </details>
       <details class="disclosure help-disclosure">
-        <summary><svg class="icon" aria-hidden="true"><use href="icons.svg#help"></use></svg>保存形式・対応状況について</summary>
+        <summary><svg class="icon" aria-hidden="true"><use href="icons.svg#help"></use></svg>保存形式と制限</summary>
         <div class="help-content">
-          <p class="hint"><strong>保存形式:</strong> 動画ごとに「MP4で保存」と「元の形式で保存」を選べます。最初の選択は、MP4にできる動画（HLSのTS配信を含む）はMP4、それ以外は元の形式です。HLSは再圧縮なしでMP4にまとめます。MP4にできない形式を、無理にMP4へ変えることはしません。</p>
+          <p class="hint"><strong>保存形式:</strong> MP4で保存できる動画はMP4、それ以外は元の形式が最初に選ばれます。対応するHLSは再圧縮せずMP4にまとめます。</p>
           <p class="hint"><strong>対応形式:</strong> 通常の動画ファイル、未暗号化のHLS・DASHに対応しています。1動画あたり最大256 MiBまで処理可能です。</p>
           <p class="hint"><strong>ご注意:</strong> ライブ配信・暗号化（DRM）された動画は保存できません。処理中はこのタブを閉じないでください。</p>
           <p class="hint"><button id="open-guide" class="secondary">使い方ガイドを見る</button></p>
@@ -97,13 +97,13 @@
   </section>
   <section id="record-view" class="view" role="tabpanel" aria-labelledby="record-tab" hidden>
     <div class="section-heading">
-      <div><h2 tabindex="-1" id="record-heading">選んだ動画を録画</h2></div>
+      <div><h2 tabindex="-1" id="record-heading">録画設定</h2></div>
       <span class="format-chip"><svg class="icon small-icon" aria-hidden="true"><use href="icons.svg#video"></use></svg>WebM</span>
     </div>
     <div id="record-layout" class="record-layout">
       <div id="record-settings" class="record-settings">
         <fieldset id="record-options" class="record-options-fieldset">
-          <legend class="options-legend">1. 録画する対象を選ぶ</legend>
+          <legend class="options-legend">録画する範囲</legend>
           <div class="target-options">
             <label class="target-option" title="ページ内の動画だけを切り抜いて録画">
               <input type="radio" name="record-mode" value="video" checked>
@@ -136,25 +136,25 @@
           <div id="video-choice" class="video-choice">
             <label class="field" for="record-video">対象の動画</label>
             <select id="record-video"><option value="">動画を選んでください</option></select>
-            <div class="selected-video">
+            <div id="selected-video" class="selected-video">
               <img id="record-video-image" class="video-snapshot" alt="元ページから取得した動画の一場面" hidden>
-              <button id="locate-record-video" class="secondary small" type="button" disabled><svg class="icon small-icon" aria-hidden="true"><use href="icons.svg#external"></use></svg>元ページで場所を確認</button>
+              <button id="locate-record-video" class="secondary small" type="button" disabled><svg class="icon small-icon" aria-hidden="true"><use href="icons.svg#external"></use></svg>元ページで確認</button>
             </div>
           </div>
           <p id="target-hint" class="hint"></p>
           <div class="audio-option">
             <label class="switch-label" for="record-audio">
               <div class="switch-title"><svg class="icon" aria-hidden="true"><use href="icons.svg#sound"></use></svg><span>音声を含める</span></div>
-              <input id="record-audio" class="switch" type="checkbox" checked>
+              <input id="record-audio" aria-describedby="audio-hint" class="switch" type="checkbox" checked>
             </label>
-            <p class="hint audio-hint">元動画のミュートを解除してください（マイクは使いません）。</p>
+            <p id="audio-hint" class="hint audio-hint"></p>
           </div>
           <details class="disclosure output-settings">
-            <summary><svg class="icon small-icon" aria-hidden="true"><use href="icons.svg#folder"></use></svg>保存オプション: <span id="output-summary">停止後に保存</span></summary>
+            <summary><svg class="icon small-icon" aria-hidden="true"><use href="icons.svg#folder"></use></svg>保存方法<span id="output-summary">停止後に保存</span></summary>
             <div class="output-settings-body">
               <label class="field" for="record-output">保存タイミング</label>
               <select id="record-output"><option value="memory">停止後にファイルへ保存（推奨）</option><option value="file">録画中にファイルへ順次保存</option></select>
-              <p class="hint">長時間の録画時は順次保存が適しています。</p>
+              <p class="hint">長い録画には順次保存がおすすめです。</p>
             </div>
           </details>
           <div id="file-choice" class="file-choice-area" hidden>
@@ -167,7 +167,7 @@
             <span id="record-limit" class="badge notice-badge limit-note"><svg class="icon small-icon" aria-hidden="true"><use href="icons.svg#info"></use></svg>最大30分 · 約256 MiBで自動停止</span>
             <span class="badge warning-badge keep-open"><svg class="icon small-icon" aria-hidden="true"><use href="icons.svg#close"></use></svg>この作業タブを閉じないでください</span>
           </div>
-          <button id="start-record" class="primary large-start-btn"><span class="record-dot" aria-hidden="true"></span><span>録画を開始する</span></button>
+          <button id="start-record" class="primary large-start-btn"><span class="record-dot" aria-hidden="true"></span><span>録画を開始</span></button>
         </div>
       </div>
       <div id="record-stage" class="record-stage">
@@ -187,7 +187,7 @@
           <div id="preview-placeholder" class="preview-placeholder">
             <span class="stage-illustration"><svg id="stage-icon" class="icon" aria-hidden="true"><use href="icons.svg#screen"></use></svg></span>
             <strong id="stage-title">プレビュー</strong>
-            <p id="stage-hint">録画を始めると、ここに状態が表示されます。</p>
+            <p id="stage-hint"></p>
           </div>
           <span id="live-badge" class="live-badge" hidden><span class="record-dot pulse" aria-hidden="true"></span><span id="live-label">録画中</span></span>
         </div>
@@ -201,6 +201,7 @@
             <button id="pause-record" class="secondary" hidden><svg class="icon" aria-hidden="true"><use href="icons.svg#pause"></use></svg>一時停止</button>
             <button id="stop-record" class="danger" hidden><svg class="icon" aria-hidden="true"><use href="icons.svg#stop"></use></svg>録画を停止</button>
           </div>
+          <p id="record-message" role="status" aria-live="polite" hidden></p>
           <div id="position-decision" class="audio-decision" hidden>
             <p id="source-position"></p>
             <p>動画が途中まで進んでいます。どこから録画しますか？</p>
@@ -210,14 +211,12 @@
             </div>
           </div>
           <div id="audio-decision" class="audio-decision" hidden>
-            <p>音声トラックを取得できませんでした（無音の動画、またはブラウザの制限）。</p>
             <div class="actions">
               <button id="continue-without-audio" class="primary">音声なしで録画</button>
               <button id="reselect-capture" class="secondary">選び直す</button>
               <button id="cancel-record-start" class="secondary">中止</button>
             </div>
           </div>
-          <p id="record-message" role="status" aria-live="polite" hidden></p>
           <div class="result-actions">
             <button id="save-record" class="primary" hidden><svg class="icon" aria-hidden="true"><use href="icons.svg#download"></use></svg>録画をファイルに保存</button>
             <button id="discard-record" class="secondary" hidden>破棄</button>
@@ -226,8 +225,8 @@
         <details class="disclosure recording-help">
           <summary><svg class="icon" aria-hidden="true"><use href="icons.svg#help"></use></svg>録画のヒント・注意点</summary>
           <div class="help-content">
-            <p><strong>動画のみの録画:</strong> 動画の画素と音声を直接キャプチャします。周りの広告やメニューは写りません。開始に合わせて元動画が自動再生されます。</p>
-            <p><strong>タブ・画面の録画:</strong> 表示されている領域全体をそのままキャプチャします。全画面録画などに適しています。</p>
+            <p><strong>動画のみの録画:</strong> ページのメニューや動画に重ねた字幕は映りません。動画に焼き付いた字幕は残ります。</p>
+            <p><strong>タブ・画面の録画:</strong> 選んだ範囲に映る通知や個人情報にご注意ください。</p>
           </div>
         </details>
       </div>
@@ -261,7 +260,7 @@
       </header>
       <div id="onboarding-body" class="onboarding-body">
         <div class="onboarding-copy">
-          <p id="onboarding-chapter" class="onboarding-chapter" role="status" aria-live="polite"></p>
+          <p id="onboarding-chapter" class="sr-only" role="status" aria-live="polite"></p>
           <h2 id="onboarding-heading" tabindex="-1"></h2>
           <p id="onboarding-subtitle" class="onboarding-subtitle"></p>
         </div>

@@ -4,31 +4,31 @@ export const ONBOARDING_STORAGE_KEY = 'onboardingState';
 export const CONCERN_CHOICES = [
   {
     id: 'stream',
-    label: '分割された動画で、1つのMP4に保存できない',
+    label: '分割動画をMP4にまとめたい',
     icon: 'file',
-    matchHeading: '分割動画で困っているあなたにぴったりです',
-    matchSubtitle: 'HLSやDASHの映像も、自動で1つのMP4にまとめて保存できます。',
+    matchHeading: '分割動画をまとめて保存',
+    matchSubtitle: '対応する動画で「MP4」を選びます。',
     preferredView: 'download',
   },
   {
     id: 'clean-record',
-    label: '録画すると、周りの文字や広告まで写ってしまう',
+    label: '動画の周りが映り込む',
     icon: 'record',
-    matchHeading: '動画だけ残したいあなたにぴったりです',
-    matchSubtitle: 'ページ内の動画要素だけを切り抜いて、余白なしで録画できます。',
+    matchHeading: '動画だけを録画',
+    matchSubtitle: '「選んだ動画のみ」で、ページのメニューを除けます。',
     preferredView: 'record',
   },
   {
     id: 'privacy',
-    label: '外部の保存サイトにURLを送るのが不安',
+    label: '外部サイトにURLを渡したくない',
     icon: 'check',
-    matchHeading: '安全に残したいあなたにぴったりです',
-    matchSubtitle: '外部サーバーへ一切送らず、あなたの端末内だけで処理が完結します。',
+    matchHeading: 'この端末で処理',
+    matchSubtitle: '保存する動画は配信元から取得します。',
     preferredView: 'download',
   },
   {
     id: 'unsure',
-    label: 'まだわからない・まずは見てみたい',
+    label: 'まずは使い方を見たい',
     icon: 'help',
     matchHeading: 'まずは1本、試してみたいあなたへ',
     matchSubtitle: 'ページ内の動画を見つけて、保存も録画もその場で試せます。',
@@ -39,23 +39,23 @@ export const CONCERN_CHOICES = [
 export const TRY_CHOICES = [
   {
     id: 'try-save',
-    label: 'MP4で保存を試す',
+    label: '保存',
     icon: 'download',
-    resultHeading: 'MP4保存の準備が整いました',
-    resultSubtitle: '最初の画面を「動画を保存」にして、すぐ保存できるよう開きます。',
+    resultHeading: '動画一覧から始めます',
+    resultSubtitle: '動画ごとに保存形式を選べます。',
     preferredView: 'download',
   },
   {
     id: 'try-record',
-    label: 'この動画を録画を試す',
+    label: 'この動画を録画',
     icon: 'record',
-    resultHeading: '動画だけ録画の準備が整いました',
-    resultSubtitle: '最初の画面を「録画する（選んだ動画のみ）」にセットして開きます。',
+    resultHeading: '録画設定から始めます',
+    resultSubtitle: '対象を確認して「録画を開始」を押してください。',
     preferredView: 'record',
   },
   {
     id: 'try-later',
-    label: 'あとで本番で選ぶ',
+    label: 'ガイドを終える',
     icon: 'arrow',
     resultHeading: 'いつでも好きな方から始められます',
     resultSubtitle: 'まずは動画候補の一覧を開きます。上部タブでいつでも切り替えられます。',
@@ -67,8 +67,8 @@ export const VALUE_CATALOG = {
   'value-mp4': {
     id: 'value-mp4',
     role: '価値',
-    heading: '分割された配信も、1つのMP4にまとまる',
-    subtitle: 'HLSやDASHの動画も、再圧縮せずきれいなMP4で手元に残せます。',
+    heading: '分割された配信を1本のMP4に',
+    subtitle: '対応するHLSやDASHは再圧縮しません。',
     visualKind: 'value-mp4',
     visualLabel: '分割された映像の断片が1つのMP4ファイルにまとまる図形',
     heroAnimation: 'hero-converge',
@@ -78,7 +78,7 @@ export const VALUE_CATALOG = {
   'value-record': {
     id: 'value-record',
     role: '価値',
-    heading: '選んだ動画だけを、クリアに録画できる',
+    heading: '選んだ動画だけを録画',
     subtitle: 'ページの文字やメニューを含めず、動画の映像と音だけを記録します。',
     visualKind: 'value-record',
     visualLabel: 'ページ周囲の余白を除き、動画のフレームだけを抜き出して録画する図形',
@@ -89,38 +89,21 @@ export const VALUE_CATALOG = {
   'value-local': {
     id: 'value-local',
     role: '価値',
-    heading: '外部へ送らず、あなたの端末だけで完結',
-    subtitle: '怪しい変換サイトは不要。開いたページだけを一時的に調べます。',
+    heading: '保存先は自分の端末',
+    subtitle: '変換サイトに動画を送る必要はありません。',
     visualKind: 'value-local',
-    visualLabel: '外部通信を行わず端末内で安全に処理が完結することを表す図形',
+    visualLabel: '端末内での処理を示す盾',
     heroAnimation: 'hero-shield-pulse',
-    heroMeaning: 'シールドが静かに脈打ちチェックが灯り、手元だけで完結する安心を伝える',
+    heroMeaning: '盾とチェックで端末内で処理することを伝える',
     ambientAnimation: 'ambient-pair-calm',
   },
 };
 
 export const PRAISE_CATALOG = {
-  small: [
-    '確認ありがとうございます。次へ進みます。',
-    'その調子です。もう一歩ずつ見ていきましょう。',
-    'いいですね。使い方の流れが見えてきました。',
-    'ありがとうございます。次のポイントへ移ります。',
-  ],
-  'medium-concern': [
-    '教えてくれてありがとうございます。いちばん合う順番でご案内します。',
-    '大切なポイントを選んでくれました。その困りごとに合わせて準備します。',
-    '状況がよくわかりました。ぴったりの使い方を先にお見せします。',
-  ],
-  'medium-try': [
-    'その押し方で合っています。本番でも同じボタンからすぐ始められます。',
-    'いい手応えですね。選んだ操作を最初の画面にセットしておきます。',
-    'バッチリです。実際の動画カードでも同じ手順で残せます。',
-  ],
-  large: [
-    'これで準備はすべて完了です。最初の1本を残してみましょう。',
-    '最後までありがとうございます。さっそく現在のページの動画を見てみましょう。',
-    '準備が整いました。安心・安全な動画保存をどうぞお楽しみください。',
-  ],
+  small: ['次へ進みました', '次の項目です', '続きです'],
+  'medium-concern': ['選んだ内容からご案内します', 'ご回答ありがとうございます', '選択しました'],
+  'medium-try': ['選択しました', '最初の画面を選びました', '選択を反映しました'],
+  large: ['ガイドを終えました。', 'ご覧いただきありがとうございます。', 'ガイドはここまでです。'],
 };
 
 export class PraiseRotator {
@@ -145,12 +128,8 @@ export function resolveRecommendedState(answers = {}) {
   const view = tryChoice?.preferredView || concern.preferredView || 'download';
   const recordMode = 'video';
   const welcomeMessage = view === 'record'
-    ? 'ガイドで選んだ「選んだ動画のみ」の録画設定を開きました。対象の動画を選んで開始できます。'
-    : concern.id === 'stream'
-      ? 'ガイドで選んだMP4保存モードで候補を表示しています。「保存」を押すと1つのMP4にまとめます。'
-      : concern.id === 'privacy'
-        ? '外部通信を行わず、この端末内だけで動画候補を検出しました。'
-        : '準備完了です。保存したい動画の「保存」または「この動画を録画」を選んでください。';
+    ? '録画する範囲を確認してください。'
+    : '動画一覧を開きました。';
   return {
     view,
     recordMode,
@@ -183,8 +162,8 @@ export function buildOnboardingPages(answers = {}) {
       id: 'hook',
       role: 'フック',
       chapterLabel: 'はじめに',
-      heading: '見つけた動画を、そのまま手元へ',
-      subtitle: 'ページを開いて選ぶだけ。外部サイトへ送らず残せます。',
+      heading: 'ページの動画を保存・録画',
+      subtitle: '選んだ動画を端末に残せます。',
       visualKind: 'hook-harbor',
       visualLabel: '港のフレームへ動画カードが静かに収まり、手元に届く様子を表す図形',
       heroAnimation: 'hero-dock',
@@ -196,8 +175,8 @@ export function buildOnboardingPages(answers = {}) {
       id: 'concern-select',
       role: '選択',
       chapterLabel: '困りごとの選択',
-      heading: '動画保存で、困っていることは？',
-      subtitle: 'いちばん近いものを押すと、自動で次へ進みます。',
+      heading: '何に困っていますか？',
+      subtitle: '選ぶと次へ進みます。',
       visualKind: 'concern-select',
       visualLabel: '動画保存の4つの場面を表す選択アイコン図形',
       heroAnimation: 'hero-choices',
@@ -224,8 +203,8 @@ export function buildOnboardingPages(answers = {}) {
       id: 'identity',
       role: 'アイデンティティ',
       chapterLabel: 'アプリの目的',
-      heading: '保存も録画も、これ1つで完結します',
-      subtitle: '直接のファイル保存と、動画だけの録画を自由に切り替えられます。',
+      heading: '保存と録画を切り替える',
+      subtitle: '直接保存できないときは録画を試せます。',
       visualKind: 'identity-tabs',
       visualLabel: '動画を保存タブと録画するタブが並んだアプリ画面のモック',
       heroAnimation: 'hero-tabs',
@@ -241,7 +220,7 @@ export function buildOnboardingPages(answers = {}) {
       stepNumber: 1,
       chapterLabel: '使い方の1つめ',
       heading: '開いて、動画候補を見つける',
-      subtitle: '動画があるページで開くと、保存できる候補が自動で並びます。',
+      subtitle: '動画のあるページで拡張アイコンを押します。',
       visualKind: 'step-1',
       visualLabel: 'ステップ1、ページを開いて動画候補が一覧に並ぶ画面モック',
       heroAnimation: 'hero-step-draw',
@@ -255,7 +234,7 @@ export function buildOnboardingPages(answers = {}) {
       stepNumber: 2,
       chapterLabel: '使い方の2つめ',
       heading: '選んで、保存か録画を押す',
-      subtitle: '「保存」でMP4保存、「この動画を録画」で動画だけを残せます。',
+      subtitle: '「保存」でファイルを保存。「この動画を録画」で設定を開きます。',
       visualKind: 'step-2',
       visualLabel: 'ステップ2、動画カードの保存ボタンまたは録画ボタンを押す画面モック',
       heroAnimation: 'hero-step-press',
@@ -269,7 +248,7 @@ export function buildOnboardingPages(answers = {}) {
       stepNumber: 3,
       chapterLabel: '使い方の3つめ',
       heading: '確かめて、手元に残す',
-      subtitle: '「保存完了」の表示や録画の再生プレビューで、その場で確認できます。',
+      subtitle: '録画は再生して確認し、ファイルに保存します。',
       visualKind: 'step-3',
       visualLabel: 'ステップ3、保存完了の表示とフォルダ確認ボタンが現れた達成画面モック',
       heroAnimation: 'hero-step-complete',
@@ -281,10 +260,10 @@ export function buildOnboardingPages(answers = {}) {
       id: 'try-interaction',
       role: 'インタラクション',
       chapterLabel: '最初の試し操作',
-      heading: '試しに、1本だけ操作してみる',
-      subtitle: '本物のカードのミニ版です。押すと自動で結果へ進みます。',
+      heading: 'どちらから始めますか？',
+      subtitle: 'ここでは保存も録画も始まりません。',
       visualKind: 'try-mini-card',
-      visualLabel: 'サンプルの動画カードで保存または録画を実際に試せるミニ操作画面',
+      visualLabel: '操作を選ぶためのサンプル動画',
       heroAnimation: 'hero-try-invite',
       heroMeaning: 'ミニカード内の操作ボタンが優しく脈打ち、実際に押して試せることを伝える',
       ambientAnimation: 'ambient-single-orb',
@@ -309,8 +288,8 @@ export function buildOnboardingPages(answers = {}) {
       id: 'expectation',
       role: '期待',
       chapterLabel: 'これからの体験',
-      heading: '大切な場面が、いつでも手元に並ぶ',
-      subtitle: '通信環境に左右されず、残したい動画を自分のコレクションにできます。',
+      heading: '保存した動画を見返す',
+      subtitle: '保存先のファイルはオフラインでも再生できます。',
       visualKind: 'expectation-collection',
       visualLabel: '保存した動画カードがコレクションとして綺麗に並んでいく図形',
       heroAnimation: 'hero-collection-grow',
@@ -322,14 +301,14 @@ export function buildOnboardingPages(answers = {}) {
       id: 'connection',
       role: '接続',
       chapterLabel: '最初の1本へ',
-      heading: '最初の1本を、見つけにいく',
+      heading: '動画を選びましょう',
       subtitle: recommended.view === 'record'
-        ? '「録画する」画面を開いて、ページ内の動画をすぐ1つ選べます。'
-        : '「動画を保存」画面を開いて、見つかった候補をすぐ1つ保存できます。',
+        ? '録画する範囲と音声を確認してください。'
+        : '保存する動画と形式を確認してください。',
       visualKind: 'connection-launch',
       visualLabel: 'オンボーディングを終えて本体の動画一覧または録画画面へ直行する案内図形',
       heroAnimation: 'hero-cta-pulse',
-      heroMeaning: '主ボタンと開始アイコンが静かに脈打ち、ここを押せばすぐ使えることを伝える',
+      heroMeaning: '開始アイコンでガイドから操作画面に進むことを伝える',
       ambientAnimation: 'ambient-single-wave',
       ctaLabel: recommended.view === 'record' ? '録画する画面を開く' : '動画候補の一覧を開く',
       reactionLevel: 'large',
@@ -673,7 +652,7 @@ export function createVisualElement(page, iconFactory) {
       dock.append(iconFactory('video'), iconFactory('arrow'), iconFactory('download'));
       const tag = document.createElement('span');
       tag.className = 'mock-pill';
-      tag.textContent = 'MP4 · WebM ローカル保存';
+      tag.textContent = 'MP4 · WebM';
       cardMock.append(dock, tag);
       break;
     }
@@ -681,10 +660,7 @@ export function createVisualElement(page, iconFactory) {
       const row = document.createElement('div');
       row.className = 'mock-icon-trio';
       row.append(iconFactory('file'), iconFactory('record'), iconFactory('check'));
-      const label = document.createElement('span');
-      label.className = 'mock-pill';
-      label.textContent = 'あなたの場面を1つ選択';
-      cardMock.append(row, label);
+      cardMock.append(row);
       break;
     }
     case 'concern-match': {
@@ -697,10 +673,7 @@ export function createVisualElement(page, iconFactory) {
       right.className = 'merge-node merge-right';
       right.append(iconFactory('check'));
       merge.append(left, right);
-      const badge = document.createElement('span');
-      badge.className = 'mock-pill success-pill';
-      badge.textContent = 'VideoHarbor がぴったり';
-      cardMock.append(merge, badge);
+      cardMock.append(merge);
       break;
     }
     case 'identity-tabs': {
@@ -747,7 +720,7 @@ export function createVisualElement(page, iconFactory) {
       shield.append(iconFactory('check'));
       const caption = document.createElement('span');
       caption.className = 'mock-pill success-pill';
-      caption.textContent = '外部送信ゼロ · 端末内処理';
+      caption.textContent = '端末内で処理';
       cardMock.append(shield, caption);
       break;
     }
@@ -805,7 +778,7 @@ export function createVisualElement(page, iconFactory) {
       done.append(iconFactory('check'));
       const badge = document.createElement('span');
       badge.className = 'mock-pill success-pill';
-      badge.textContent = '初期画面へ反映済み';
+      badge.textContent = '選択済み';
       cardMock.append(done, badge);
       break;
     }
@@ -826,10 +799,7 @@ export function createVisualElement(page, iconFactory) {
       const launch = document.createElement('div');
       launch.className = 'mock-harbor-dock';
       launch.append(iconFactory('play'), iconFactory('arrow'), iconFactory('check'));
-      const badge = document.createElement('span');
-      badge.className = 'mock-pill success-pill';
-      badge.textContent = '準備完了 · すぐ使えます';
-      cardMock.append(launch, badge);
+      cardMock.append(launch);
       break;
     }
   }

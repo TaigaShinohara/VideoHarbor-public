@@ -62,17 +62,17 @@ test('question pages and result pages are strictly separated and reorder value p
   assert.equal(streamPages[1].role, '選択');
   assert.equal(streamPages[2].role, 'マッチ');
   assert.equal(streamPages[2].choices, undefined, 'match page never re-renders choices');
-  assert.match(streamPages[2].heading, /分割動画で困っているあなたにぴったり/);
+  assert.match(streamPages[2].heading, /分割動画をまとめて保存/);
   assert.equal(streamPages[4].id, 'value-mp4', 'stream concern places MP4 value first');
 
   const recordPages = buildOnboardingPages({concern: 'clean-record', tryAction: 'try-record'});
-  assert.match(recordPages[2].heading, /動画だけ残したいあなたにぴったり/);
+  assert.match(recordPages[2].heading, /動画だけを録画/);
   assert.equal(recordPages[4].id, 'value-record', 'clean-record concern places video-only recording value first');
   assert.equal(recordPages[5].id, 'value-mp4');
   assert.equal(recordPages[9].role, 'インタラクション');
   assert.equal(recordPages[10].role, 'マッチ');
   assert.equal(recordPages[10].choices, undefined, 'try-result page never re-renders choices');
-  assert.match(recordPages[10].heading, /動画だけ録画の準備が整いました/);
+  assert.match(recordPages[10].heading, /録画設定から始めます/);
   assert.equal(recordPages[12].ctaLabel, '録画する画面を開く');
 
   const privacyValues = orderedValuePages('privacy');

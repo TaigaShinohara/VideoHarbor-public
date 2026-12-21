@@ -17,7 +17,6 @@ export function renderVideoGroups({state,element,icon,statusElement,onSave,onRec
     const heading=element('div','video-group-heading'), description=element('div','video-identity');
     const name=group.label;
     description.append(element('h3','video-title',name));
-    const facts=[];
     if(group.playing) {
       const playingBadge=element('span','badge playing-badge');
       playingBadge.append(icon('play'),document.createTextNode('再生中'));
@@ -27,9 +26,7 @@ export function renderVideoGroups({state,element,icon,statusElement,onSave,onRec
       const durationBadge=element('span','badge duration-badge',formatDuration(group.duration));
       description.append(durationBadge);
     }
-    if(group.items.length>1)facts.push(`${group.items.length}種類の保存元`);
-    if(!group.linked)facts.push(group.history ? '読み込み記録 · 現在の動画との対応は未確認' : 'ページ上の動画との対応は未確認');
-    if(facts.length)description.append(element('p','meta',facts.join(' · ')));
+    if(!group.linked)description.append(element('p','meta',group.history ? '読み込み記録 · 現在の動画との対応は未確認' : '動画との対応は未確認'));
     if(group.previewDataURL) {
       const image=element('img','video-snapshot');image.src=group.previewDataURL;image.alt='元ページ上の動画の一場面';
       heading.append(image);
@@ -53,7 +50,7 @@ export function renderVideoGroups({state,element,icon,statusElement,onSave,onRec
     }
     if(actionsWrap.children.length) heading.append(actionsWrap);
     section.append(heading);
-    if(!group.items.length) section.append(element('p','hint','直接保存できる保存元は見つかりません。動画だけの録画を試せます。'));
+    if(!group.items.length) section.append(element('p','hint','直接保存には未対応です。録画を試せます。'));
     let alternatives;
     for(const [itemIndex,item] of group.items.entries()) {
       const card=element('article','video-card'),info=element('div','video-info');
