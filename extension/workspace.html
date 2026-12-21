@@ -1,10 +1,10 @@
 <!doctype html>
 <html lang="ja">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="referrer" content="no-referrer"><title>VideoHarbor</title><link rel="icon" type="image/png" sizes="32x32" href="icons/icon-32.png"><link rel="stylesheet" href="workspace.css"></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="referrer" content="no-referrer"><title>VideoHarbor</title><link rel="icon" type="image/png" sizes="32x32" href="icons/icon-32.png"><link rel="stylesheet" href="yohaku.css"><link rel="stylesheet" href="workspace.css"></head>
 <body><main class="shell">
   <header class="topbar">
     <div class="brand">
-      <img class="brand-icon" src="icons/icon-128.png" width="38" height="38" alt="">
+      <img class="brand-icon" src="icons/harbor.svg" width="38" height="38" alt="">
       <div class="brand-text">
         <h1>VideoHarbor</h1>
         <div class="source-info" aria-label="取得元情報">
@@ -33,7 +33,7 @@
       </div>
     </section>
     <div class="section-heading">
-      <div><h2 tabindex="-1" id="download-heading">動画一覧</h2></div>
+      <div><h2 tabindex="-1" id="download-heading">このページの動画</h2></div>
       <span id="count" class="count"></span>
     </div>
     <div id="direct-list" class="video-list"></div>
@@ -183,6 +183,7 @@
           <p id="result-preview-message" class="hint" role="status" hidden></p>
         </section>
         <div id="preview-stage" class="preview-stage" data-phase="idle">
+          <img id="record-still" alt="録画対象の検出時の静止画" hidden>
           <video id="preview" class="preview" muted autoplay playsinline aria-label="録画対象のプレビュー" hidden></video>
           <div id="preview-placeholder" class="preview-placeholder">
             <span class="stage-illustration"><svg id="stage-icon" class="icon" aria-hidden="true"><use href="icons.svg#screen"></use></svg></span>

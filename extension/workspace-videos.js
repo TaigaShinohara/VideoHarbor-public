@@ -22,15 +22,18 @@ export function renderVideoGroups({state,element,icon,statusElement,onSave,onRec
       playingBadge.append(icon('play'),document.createTextNode('再生中'));
       description.append(playingBadge);
     }
+    const visual=element('div','video-visual');
     if(group.duration) {
       const durationBadge=element('span','badge duration-badge',formatDuration(group.duration));
-      description.append(durationBadge);
+      (group.previewDataURL ? visual : description).append(durationBadge);
     }
     if(!group.linked)description.append(element('p','meta',group.history ? '読み込み記録 · 現在の動画との対応は未確認' : '動画との対応は未確認'));
     if(group.previewDataURL) {
       const image=element('img','video-snapshot');image.src=group.previewDataURL;image.alt='元ページ上の動画の一場面';
-      heading.append(image);
+      visual.prepend(image);section.append(visual);
     }
+    const {width,height}=group.source;
+    if(width && height) description.append(element('span','dimensions',`${width} × ${height}`));
     heading.append(description);
     const actionsWrap=element('div','group-actions');
     const sourceTag=group.source.elementTag;
@@ -42,11 +45,12 @@ export function renderVideoGroups({state,element,icon,statusElement,onSave,onRec
       locate.setAttribute('aria-label',`${name}の元ページの出典を確認`);
       locate.addEventListener('click',()=>onLocate(group.items[0] || null,group.source));actionsWrap.append(locate);
     }
+    let record;
     if(group.recordable) {
-      const record=element('button','secondary small record-video-button');
+      record=element('button','secondary small record-video-button');
       record.append(icon('record'),document.createTextNode('この動画を録画'));
       record.setAttribute('aria-label',`${name}だけを録画`);
-      record.addEventListener('click',()=>onRecord(group.source));actionsWrap.append(record);
+      record.addEventListener('click',()=>onRecord(group.source));if(!group.items.length)actionsWrap.append(record);
     }
     if(actionsWrap.children.length) heading.append(actionsWrap);
     section.append(heading);
@@ -83,6 +87,7 @@ export function renderVideoGroups({state,element,icon,statusElement,onSave,onRec
       button.append(icon(supported(item) ? 'download' : 'record'),document.createTextNode(supported(item) ? '保存' : '録画へ'));
       button.setAttribute('aria-label',`${name} · ${candidateName}${supported(item) ? 'を保存' : 'の録画設定へ'}`);
       button.addEventListener('click',()=>supported(item) ? onSave(item) : onRecord(group.recordable ? group.source : undefined));actions.append(button);
+      if(!itemIndex && record)actions.append(record);
       const result=element('div','candidate-result');result.dataset.candidateId=candidateId;actions.append(result);
       card.append(fileIcon,info,actions);
       if(itemIndex===0)section.append(card);
