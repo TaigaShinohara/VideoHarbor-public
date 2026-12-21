@@ -685,6 +685,7 @@ test('pending file writes below 32 MiB keep recording; exactly 32 MiB stops shar
   assert.equal(h.controller.snapshot().phase, 'saved');assert.equal(h.controller.snapshot().resultSaved, true);
   assert.equal(h.controller.snapshot().bytes, limit + 5);
   assert.match(h.controller.snapshot().message, /書き込みが追いつかないため自動停止.*ファイル保存完了/);
+  assert.equal(h.controller.snapshot().summaryOnly, false, 'a stop reason must remain visible alongside the saved state');
   assert.equal(h.controller.stream, null);assert.equal(h.releases(), 1);assert.equal(h.intervals.size, 0);
 });
 

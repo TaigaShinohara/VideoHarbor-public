@@ -188,8 +188,20 @@ try {
     }
     await manager.locator('#record-tab').click();
     await assertFocused('record-heading');
+    assert.equal(await manager.locator('#preview-stage').isVisible(),false,'idle settings do not show an empty preview');
+    await manager.locator('[name="record-mode"][value="tab"]').check();
+    await manager.locator('#record-audio').uncheck();
+    assert.equal(await manager.locator('#target-hint').isVisible(),false,'silent tab capture does not promise sound');
+    await manager.locator('#record-audio').check();
+    assert.match(await manager.locator('#target-hint').innerText(),/他の音/);
     await manager.locator('[name="record-mode"][value="display"]').check();
     assert.match(await manager.locator('#target-hint').textContent(),/別のタブ/);
+    for(const width of [320,360,768,1280]) {
+      await manager.setViewportSize({width,height:800});
+      await manager.evaluate(()=>scrollTo(0,0));
+      assert.ok(await manager.evaluate(()=>document.documentElement.scrollWidth<=innerWidth && document.querySelector('#start-record').getBoundingClientRect().bottom<=innerHeight),`record controls fit at ${width}px`);
+    }
+    await manager.setViewportSize({width:1280,height:900});
     await screenshots('record-preparation');
     // The file choice stays visible when its settings disclosure is closed.
     await manager.evaluate(()=>{
@@ -252,6 +264,8 @@ try {
     await manager.waitForTimeout(1100);await assertFocused('pause-record');
     await manager.evaluate(()=>scrollTo(0,0));
     const stopBox=await manager.locator('#stop-record').boundingBox();assert.ok(stopBox.y>=0 && stopBox.y+stopBox.height<=800,'recording stop remains in viewport at 360px');
+    assert.equal(await manager.locator('#preview-stage').isVisible(),true);
+    assert.equal(await manager.locator('#record-message').evaluate(el=>el.classList.contains('sr-only')),true);
     await screenshots('recording');
     await manager.locator('#pause-record').click();assert.equal(await manager.locator('#record-state').textContent(),'一時停止中');
     await manager.locator('#pause-record').click();
@@ -348,9 +362,12 @@ try {
     await manager.waitForTimeout(350);await manager.locator('#stop-record').click();
     await manager.waitForFunction(()=>document.querySelector('#record-panel').dataset.state==='error');
     assert.match(await manager.locator('#record-message').textContent(),/不完全なファイル/);
+    assert.equal(await manager.locator('#record-message').evaluate(el=>el.classList.contains('sr-only')),false);
+    await screenshots('write-error');
     assert.equal(await manager.locator('#save-record').isVisible(),false,'failed disk recording does not claim a recoverable memory result');
     assert.equal(await manager.locator('#start-record').isDisabled(),true,'a failed file write also consumes its output choice');
-    assert.equal(await manager.locator('#stage-title').textContent(),'録画・保存を確認');
+    assert.equal(await manager.locator('#preview-stage').isVisible(),false,'write errors show the recovery message without a placeholder');
+    assert.equal(await manager.locator('#record-message').isVisible(),true);
     // A MediaRecorder error can still leave a Blob: error and its save action coexist.
     await manager.locator('.output-settings > summary').click();
     await manager.locator('#record-output').selectOption('memory');
@@ -432,6 +449,7 @@ try {
     await emptyManager.waitForLoadState();emptyManager.on('pageerror',e=>errors.push(e.message));
     await emptyManager.waitForFunction(()=>!document.querySelector('#empty').hidden && !document.querySelector('#scan').disabled);
     assert.equal(await emptyManager.locator('#empty').isVisible(),true);
+    assert.equal(await emptyManager.locator('#empty p').innerText(),'元ページで動画を少し再生してください。');
     assert.equal(await emptyManager.locator('.direct-save').count(),0);
     await emptyManager.locator('#empty-scan').click();
     await emptyManager.waitForFunction(()=>!document.querySelector('#empty-scan').disabled);
@@ -474,7 +492,8 @@ try {
     await manager.locator('#onboarding-choices [data-choice-id="clean-record"]').click();
     assert.equal(await manager.locator('#onboarding-praise').isVisible(),true,'selecting an option immediately shows praise feedback');
     await manager.waitForFunction(()=>document.querySelector('#onboarding-sheet').dataset.pageId==='concern-match');
-    assert.match(await manager.locator('#onboarding-heading').textContent(),/動画だけ残したいあなたにぴったり/);
+    assert.match(await manager.locator('#onboarding-heading').textContent(),/動画だけを録画/);
+    assert.equal(await manager.locator('#onboarding-praise').isVisible(),false,'feedback ends on arrival');
     await manager.locator('#onboarding-back').click();
     assert.equal(await manager.locator('#onboarding-sheet').getAttribute('data-page-id'),'concern-select','back returns from match page to allow re-selection');
     assert.equal(await manager.locator('#onboarding-praise').isVisible(),false,'back navigation uses neutral reaction without praise');
@@ -490,7 +509,7 @@ try {
     assert.equal(await manager.locator('#onboarding-next').isVisible(),false,'try-interaction page has no Next button');
     await manager.locator('#onboarding-choices [data-choice-id="try-record"]').click();
     await manager.waitForFunction(()=>document.querySelector('#onboarding-sheet').dataset.pageId==='try-result');
-    assert.match(await manager.locator('#onboarding-heading').textContent(),/動画だけ録画の準備が整いました/);
+    assert.match(await manager.locator('#onboarding-heading').textContent(),/録画設定から始めます/);
     await manager.locator('#onboarding-next').click(); // -> expectation
     assert.equal(await manager.locator('#onboarding-sheet').getAttribute('data-page-id'),'expectation');
     await manager.locator('#onboarding-next').click(); // -> connection
