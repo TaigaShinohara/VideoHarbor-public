@@ -323,12 +323,19 @@ export function collect(previousURLs = []) {
             previewCount++;
             try {
               const canvas = doc.createElement('canvas');
-              const scale=Math.min(160/el.videoWidth,90/el.videoHeight,1);
+              // Give the featured frame more detail within the same byte budget.
+              const scale=Math.min(480/el.videoWidth,270/el.videoHeight,1);
               canvas.width=Math.max(1,Math.round(el.videoWidth*scale));canvas.height=Math.max(1,Math.round(el.videoHeight*scale));
               const context2d = canvas.getContext('2d');
               if (context2d) {
                 context2d.drawImage(el,0,0,canvas.width,canvas.height);
-                const preview = canvas.toDataURL('image/jpeg',0.55);
+                let preview = canvas.toDataURL('image/jpeg',0.65);
+                if(preview.length>32768) {
+                  canvas.width=Math.max(1,Math.round(canvas.width/3));
+                  canvas.height=Math.max(1,Math.round(canvas.height/3));
+                  context2d.drawImage(el,0,0,canvas.width,canvas.height);
+                  preview=canvas.toDataURL('image/jpeg',0.55);
+                }
                 if (/^data:image\/jpeg;base64,/.test(preview) && preview.length <= 32768) {ctx.previewDataURL=preview;}
               }
             } catch { /* Cross-origin/tainted videos remain usable without a preview. */ }

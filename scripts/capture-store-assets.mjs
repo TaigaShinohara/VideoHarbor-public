@@ -121,7 +121,7 @@ try {
   await manager.screenshot({path:join(out, 'screenshots/02-record.png'), animations:'disabled'});
 
   await manager.locator('#start-record').click();
-  await manager.waitForFunction(() => !document.querySelector('#stop-record').hidden && document.querySelector('#record-time').textContent >= '00:03', null, {timeout:20000});
+  await manager.waitForFunction(() => !document.querySelector('#stop-record').hidden && document.querySelector('#record-time').textContent >= '00:00:03', null, {timeout:20000});
   await manager.evaluate(() => { window.scrollTo(0, 0); document.activeElement?.blur(); });
   await manager.screenshot({path:join(out, 'screenshots/03-recording.png'), animations:'disabled'});
   await manager.locator('#stop-record').click();

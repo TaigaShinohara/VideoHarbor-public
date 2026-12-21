@@ -441,7 +441,8 @@ function updateRecording(s) {
   const thumbnail=$('record-video-image');
   const preview=reference?.previewDataURL || '';
   thumbnail.hidden=!/^data:image\/jpeg;base64,[a-zA-Z0-9+/=]+$/.test(preview) || preview.length>32768;
-  if(!thumbnail.hidden)thumbnail.src=preview;else thumbnail.removeAttribute('src');
+  if(thumbnail.hidden) thumbnail.removeAttribute('src');
+  else if(thumbnail.getAttribute('src')!==preview) thumbnail.src=preview;
   document.body.classList.toggle('recording-active',busy || (s.resultReady && !s.resultSaved));
   document.body.classList.toggle('recording-result',s.resultReady && !s.resultSaved);
   document.body.classList.toggle('has-recording-result',s.resultReady);
@@ -449,7 +450,9 @@ function updateRecording(s) {
   let layoutMoved=false;
   if(s.resultReady && layout.firstElementChild!==recordStage){layout.insertBefore(recordStage,settings);layoutMoved=true;}
   else if(!s.resultReady && layout.firstElementChild!==settings){layout.insertBefore(settings,recordStage);layoutMoved=true;}
-  $('record-heading').textContent=busy ? '録画' : s.resultReady ? '録画と保存' : '録画設定';
+  const capturing=['recording','paused'].includes(s.phase);
+  const heading=capturing && s.target ? displayText(s.target) : busy ? '録画' : s.resultReady ? '録画と保存' : '録画設定';
+  if($('record-heading').textContent!==heading) $('record-heading').textContent=heading;
   $('record-settings').hidden=busy || (s.resultReady && !s.resultSaved);
   document.body.classList.toggle('recording-error',s.phase==='error');
   $('record-panel').hidden=s.phase==='idle' && s.message===initialRecorderMessage;
@@ -476,7 +479,10 @@ function updateRecording(s) {
   $('continue-from-position').textContent=s.sourceEnded ? '先頭から録画' : 'この位置から録画';
   $('save-record').hidden=!s.resultReady || s.resultSaved || busy;
   $('discard-record').hidden=!s.resultReady || busy;
-  const seconds=Math.floor((s.elapsed||0)/1000);$('record-time').textContent=`${String(Math.floor(seconds/60)).padStart(2,'0')}:${String(seconds%60).padStart(2,'0')}`;$('record-size').textContent=formatBytes(s.bytes);
+  const seconds=Math.floor((s.elapsed||0)/1000);
+  $('record-time').textContent=[Math.floor(seconds/3600),Math.floor(seconds/60)%60,seconds%60]
+    .map(value=>String(value).padStart(2,'0')).join(':');
+  $('record-size').textContent=formatBytes(s.bytes);
   const showCaptureDetails=Boolean(s.method) && !['starting','awaiting-position-decision','awaiting-audio-decision'].includes(s.phase);
   $('record-metrics').hidden=!showCaptureDetails;
   $('record-description').hidden=!showCaptureDetails;
@@ -488,8 +494,15 @@ function updateRecording(s) {
   $('record-message').hidden=!s.message || s.message===initialRecorderMessage;
   if(recorder && $('preview').srcObject!==recorder.stream) $('preview').srcObject=recorder.stream || null;
   const live=['recording','paused','awaiting-audio-decision'].includes(s.phase) && Boolean(recorder?.stream);
-  $('preview').hidden=!live;$('preview-placeholder').hidden=live;$('live-badge').hidden=!(live || (s.method==='video' && ['recording','paused'].includes(s.phase)));
-  $('live-label').textContent=awaiting ? '共有中 · 録画未開始' : s.phase==='paused' ? '一時停止中' : '録画中';
+  // Video-only capture runs in the source page. Never imply its still is live.
+  const still=$('record-still');
+  const showStill=capturing && !live && s.method==='video' && !thumbnail.hidden;
+  still.hidden=!showStill;
+  if(!showStill) still.removeAttribute('src');
+  else if(still.getAttribute('src')!==preview) still.src=preview;
+  $('preview').hidden=!live;$('preview-placeholder').hidden=live || showStill;
+  $('live-badge').hidden=!(live || (s.method==='video' && ['recording','paused'].includes(s.phase)));
+  $('live-label').textContent=showStill ? '検出時の静止画' : awaiting ? '共有中 · 録画未開始' : s.phase==='paused' ? '一時停止中' : '録画中';
   const videoStage=s.method==='video' && ['starting','awaiting-position-decision','awaiting-audio-decision','recording','paused'].includes(s.phase) ? ['play',s.phase==='starting' ? '選んだ動画を確認中' : (awaiting || positionDecision) ? '録画はまだ始まっていません' : s.phase==='paused' ? '動画の録画を一時停止中' : '選んだ動画を録画中',`${s.target || reference?.title || '選んだ動画'} · 結果は停止後に確認できます。`] : null;
   const stage=videoStage || {starting:['refresh','共有する対象を確認','Chromeの案内に従ってください。'],finalizing:['refresh','保存を確定中','この作業タブを閉じないでください。'],saving:['refresh','ファイルを保存中','保存先を確認してください。'],ready:['download','録画できました','ファイルへ保存して完了です。'],saved:['check','保存しました','直前の録画 · WebM']}[s.phase];
   if(stage) {

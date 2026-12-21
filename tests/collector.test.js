@@ -491,3 +491,19 @@ test('a missing canvas context skips encoding but retains the video',t=>{
   assert.equal(result.videoElements.length,1);
   assert.ok(bySuffix(result,'clip.mp4'));
 });
+
+test('a detailed preview falls back to a small frame within the existing size limit',t=>{
+  const rect={x:0,y:0,width:640,height:360,top:0,left:0,bottom:360,right:640};
+  const doc=documentFor([node('video',{src:'/clip.mp4'},{videoWidth:1280,videoHeight:720,readyState:2,getBoundingClientRect:()=>rect})]);
+  const frames=[];
+  doc.createElement=()=>({
+    getContext(){return {drawImage(){}};},
+    toDataURL(){
+      frames.push([this.width,this.height]);
+      return 'data:image/jpeg;base64,'+'A'.repeat(frames.length===1 ? 32768 : 4);
+    }
+  });
+  const result=scan(t,doc);
+  assert.deepEqual(frames,[[480,270],[160,90]]);
+  assert.equal(result.videoElements[0].previewDataURL,'data:image/jpeg;base64,AAAA');
+});
