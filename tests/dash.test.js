@@ -203,3 +203,9 @@ test('DASH: floating point noise in seconds times timescale adds no segment', as
     assert.equal(plan.tracks[0].segments.length, 134);
   }
 });
+
+test('a positive DASH period shorter than the rounding tolerance still has a first segment',async()=>{
+  const xml=wrap(video('<SegmentTemplate initialization="init.mp4" media="s-$Number$.m4s"><SegmentTimeline><S d="6000000" r="-1"/></SegmentTimeline></SegmentTemplate>'));
+  const result=await plan(xml).result;
+  assert.equal(result.tracks[0].segments.length,2);
+});

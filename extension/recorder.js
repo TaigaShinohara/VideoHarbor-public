@@ -52,7 +52,7 @@ function displayTarget(stream) {
 export class RecorderController {
   constructor({ onUpdate = () => {}, source = {}, acquire, release, prepareVideo, inspectVideo, activateVideo }) {
     this.onUpdate = onUpdate;
-    this.source = source;
+    this.source = source ?? {};
     this.acquire = acquire;
     this.release = release;
     this.prepareVideo = prepareVideo;
@@ -217,7 +217,7 @@ export class RecorderController {
       if (!op.remote?.available) throw Object.assign(new Error('選んだ動画の取得が終了しました。元ページを確認して選び直してください。'), {name:'CaptureControlError'});
       return;
     }
-    if (!op.stream.getVideoTracks().some((track) => track.readyState !== 'ended')) {
+    if (!op.stream?.getVideoTracks().some((track) => track.readyState !== 'ended')) {
       throw new DOMException('Sharing stopped', 'NotReadableError');
     }
   }
@@ -227,7 +227,7 @@ export class RecorderController {
     // A native picker cannot be dismissed programmatically. If it resolves after cancellation,
     // dispose of that late stream without resurrecting the cancelled operation.
     capture.then((media) => {
-      if (op.cancelled && op.stream !== media) {
+      if (media && op.cancelled && op.stream !== media) {
         for (const track of media.getTracks()) {
           try { track.stop(); } catch { /* Stop all late capture tracks. */ }
         }
@@ -253,6 +253,7 @@ export class RecorderController {
       op.cancellation.then(() => { throw new DOMException('Cancelled', 'AbortError'); }),
     ]);
     if (op.cancelled) throw new DOMException('Cancelled', 'AbortError');
+    if (!source) throw Object.assign(new Error('選んだ動画を確認できませんでした。'), {name: 'CaptureControlError'});
     op.sourcePosition = Number.isFinite(source.currentTime) ? Math.max(0, source.currentTime) : 0;
     op.sourceEnded = Boolean(source.ended);
     if (op.sourcePosition <= 0.05 && !op.sourceEnded) return;
@@ -280,9 +281,10 @@ export class RecorderController {
         await this._confirmVideoPosition(op);
         const preparation = Promise.resolve(this.prepareVideo({reference: op.reference, audio: op.audioRequested, mimeType: op.mime, restart: Boolean(op.sourceEnded)}));
         preparation.then(remote => {
-          if (op.cancelled && op.remote !== remote) Promise.resolve(remote.close()).catch(() => {});
+          if (remote && op.cancelled && op.remote !== remote) Promise.resolve(remote.close()).catch(() => {});
         }, () => {});
         op.remote = await Promise.race([preparation, op.cancellation.then(() => { throw new DOMException('Cancelled', 'AbortError'); })]);
+        this._checkStart(op);
         op.audio = Boolean(op.remote.audio);
         op.audioReason = op.remote.audioReason || '';
         op.target = op.remote.target || op.target;
@@ -359,7 +361,7 @@ export class RecorderController {
       });
       try { await recorder.start(1000); }
       catch (error) {
-        if (op.remote) error.name = 'CaptureControlError';
+        if (op.remote) throw Object.assign(new Error(error?.message || '動画の録画を開始できませんでした。'), {name:'CaptureControlError'});
         throw error;
       }
       this._checkStart(op);

@@ -32,3 +32,8 @@ test('cancelling a stalled direct body releases its reader without waiting for a
   await new Promise(r=>setImmediate(r));controller.abort();
   await assert.rejects(pending,{name:'AbortError'});assert.equal(cancelled,true);
 });
+
+test('a missing response or a rejection without a reason never reaches the body reader',async()=>{
+  await assert.rejects(read(null),/動画ファイル全体/);
+  await assert.rejects(read(Promise.reject(null)),/処理に失敗/);
+});

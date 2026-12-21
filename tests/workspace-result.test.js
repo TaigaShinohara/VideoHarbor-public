@@ -155,3 +155,14 @@ for(const outcome of ['NotAllowedError','NotSupportedError','complete']) {
     assert.deepEqual(h.revoked,['blob:recording-1','blob:recording-2']);
   });
 }
+
+test('a null playback rejection reports a playback problem after a successful read',async t=>{
+  const h=harness(t),file=deferred(),play=deferred();
+  h.reads.push(file);h.player.playResults.push(play);
+  file.resolve(new Blob(['video']));
+  const pending=h.view.playResult();
+  await new Promise(resolve=>setImmediate(resolve));
+  play.reject(null);await pending;
+  assert.match(h.message.textContent,/再生できません/);
+  assert.equal(h.play.disabled,false);
+});

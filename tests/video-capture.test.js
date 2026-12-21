@@ -110,7 +110,7 @@ test('position inspection is a single read-only request and does not prepare or 
 test('real-click activation dispatches a read-only exact-document inspection synchronously',async t=>{
   const old=Object.getOwnPropertyDescriptor(globalThis,'chrome'),calls=[];
   Object.defineProperty(globalThis,'chrome',{configurable:true,value:{scripting:{executeScript:request=>{
-    calls.push(request);return Promise.resolve([{frameId:2,documentId:'real-document',result:{currentTime:0,ended:false}}]);
+    calls.push(request);return Promise.resolve([null,{frameId:2,documentId:'real-document',result:{currentTime:0,ended:false}}]);
   }}}});
   t.after(()=>{if(old)Object.defineProperty(globalThis,'chrome',old);else delete globalThis.chrome;});
   const ref={...reference,documentId:'real-document',frameId:2};
@@ -208,4 +208,18 @@ test('queued blocks drain without waiting for a throttled timer',async t=>{
   await capture.start();
   for(let i=0;i<100&&!capture.stopped;i++)await tick();
   assert.equal(parts.length,total);assert.ok(capture.stopped);
+});
+
+test('null rejections during polling and stop retain the normal retry path',async t=>{
+  let polls=0,stops=0;
+  const {capture}=await harness(t,async({command})=>{
+    if(command==='poll' && ++polls===1)throw null;
+    if(command==='stop' && ++stops===1)throw null;
+    return base;
+  });
+  await capture.poll();
+  assert.equal(capture.stopped,false);
+  await capture.stop();
+  assert.equal(stops,2);
+  assert.equal(capture.failure,'');
 });
