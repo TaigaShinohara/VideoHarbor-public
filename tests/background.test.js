@@ -819,3 +819,31 @@ test('releasing a prepared video recording disposes of the page preparation once
     assert.equal(h.store.get('captureLock'),undefined);
   }
 });
+
+test('null workspace messages are ignored and the next request succeeds',async t=>{
+  const h=await browser(t);
+  const sender={id:'test',url:h.tabs.get(100).url,tab:{id:100}};
+  assert.deepEqual(h.messages.emit(null,sender,()=>assert.fail()),[undefined]);
+  assert.equal((await h.send({type:'get'})).ok,true);
+});
+
+test('restoring a workspace skips null records without losing valid results',async t=>{
+  const h=await browser(t),url='https://source.test/a.mp4';
+  h.store.set('workspace:missing',null);
+  Object.assign(h.state,{items:[null,{url,occurrences:[null,{id:'a'}]}],previousItems:[null],
+    videoElements:[null],frames:[null],jobs:[null],history:[null,{url,status:'complete'}],notices:null});
+  h.persist();
+  const {ok,data}=await h.send({type:'get'});
+  assert.equal(ok,true);
+  assert.deepEqual(data.items,[{url,occurrences:[{id:'a'}]}]);
+  for(const key of ['previousItems','videoElements','frames','jobs','notices'])assert.deepEqual(data[key],[]);
+  assert.deepEqual(data.history,[{url,status:'complete'}]);
+  assert.equal(await h.openWorkspace(h.tabs.get(1)),'work');
+});
+
+test('a missing frame result does not obscure the main frame',async t=>{
+  const h=await browser(t);
+  h.setScriptResults([null,{frameId:0,result:{frameToken:'top',documentURL:h.state.url,items:[]}}]);
+  h.setDocumentResult([{frameId:0,result:{frameToken:'top',documentURL:h.state.url}}]);
+  assert.equal((await h.send({type:'scan'})).ok,true);
+});

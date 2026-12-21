@@ -70,7 +70,7 @@ export class RecordingResultView {
       try {await this.player.play();}
       catch(error) {
         if(operation!==this.operation)return;
-        if(error.name==='NotAllowedError')this.explain('下の動画の再生ボタンを押して、映像と音声を確認してください。');
+        if(error?.name==='NotAllowedError')this.explain('下の動画の再生ボタンを押して、映像と音声を確認してください。');
         else this.explain('このChromeでは録画を再生できません。保存したファイルを対応するプレーヤーで確認してください。');
       }
     } catch {if(operation===this.operation)this.explain('録画ファイルを読み込めません。保存先の移動・削除や、ファイルへのアクセス許可を確認してください。');}

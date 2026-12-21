@@ -197,3 +197,21 @@ test('a public page cannot offer local network sources or flood storage with a l
   const long = discoverySnapshot({url:'https://public.example/'},[result(`https://ad.example/#${'x'.repeat(20000)}`,['https://cdn.example/b.mp4'])]);
   assert.equal(long.items.length,0);assert.equal(long.notices.length,1);
 });
+
+test('null scan entries and legacy candidates leave valid sources intact',()=>{
+  const item=resource('https://cdn.test/a.mp4','video',{occurrences:[null]});
+  const top=injection(0,'top',[null,item]);
+  Object.assign(top.result,{videoElements:[null],frames:[null]});
+  const snapshot=discoverySnapshot(state(),[top]);
+  assert.deepEqual(snapshot.items.map(entry=>entry.url),[item.url]);
+  assert.equal(snapshot.items[0].occurrences.length,1);
+  assert.deepEqual(snapshot.videoElements,[]);
+  assert.deepEqual(snapshot.frames,[]);
+  assert.deepEqual(migrateDiscovery({items:[null,item]}).previousItems.map(entry=>entry.url),[item.url]);
+});
+
+test('missing current lists are restored even with a current scan version',()=>{
+  const restored=migrateDiscovery({...state(),items:null,previousItems:null,videoElements:[]});
+  assert.deepEqual(restored.items,[]);
+  assert.deepEqual(restored.previousItems,[]);
+});

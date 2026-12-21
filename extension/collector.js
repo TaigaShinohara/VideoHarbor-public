@@ -325,9 +325,12 @@ export function collect(previousURLs = []) {
               const canvas = doc.createElement('canvas');
               const scale=Math.min(160/el.videoWidth,90/el.videoHeight,1);
               canvas.width=Math.max(1,Math.round(el.videoWidth*scale));canvas.height=Math.max(1,Math.round(el.videoHeight*scale));
-              canvas.getContext('2d').drawImage(el,0,0,canvas.width,canvas.height);
-              const preview = canvas.toDataURL('image/jpeg',0.55);
-              if (/^data:image\/jpeg;base64,/.test(preview) && preview.length <= 32768) {ctx.previewDataURL=preview;}
+              const context2d = canvas.getContext('2d');
+              if (context2d) {
+                context2d.drawImage(el,0,0,canvas.width,canvas.height);
+                const preview = canvas.toDataURL('image/jpeg',0.55);
+                if (/^data:image\/jpeg;base64,/.test(preview) && preview.length <= 32768) {ctx.previewDataURL=preview;}
+              }
             } catch { /* Cross-origin/tainted videos remain usable without a preview. */ }
           }
           const meta = {width:el.videoWidth || 0,height:el.videoHeight || 0,source:'video',mediaHint:true,mime:el.getAttribute('type') || ''};

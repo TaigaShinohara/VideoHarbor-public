@@ -61,7 +61,8 @@ export class MediaSaver {
   // Invoke directly from a click. permissions.request must happen before the first await.
   start(item,title,outputFormat='auto') {
     if(this.busy || this.disposed)return Promise.resolve();
-    if(isUnsupportedSiteURL(item?.url))throw new Error(UNSUPPORTED_SITE_MESSAGE);
+    if(!item?.url)throw new Error('保存する動画を選び直してください。');
+    if(isUnsupportedSiteURL(item.url))throw new Error(UNSUPPORTED_SITE_MESSAGE);
     validateOutputFormat(item,outputFormat);
     const previous=this.results.get(item.url);
     const held=this.retained();
@@ -96,7 +97,7 @@ export class MediaSaver {
     this.results.set(item.url,result);this.emit();
     try {
       const signal=operation.controller.signal;
-      if(typeof navigator!=='undefined' && 'wakeLock' in navigator && typeof navigator.wakeLock.request==='function') {
+      if(typeof navigator!=='undefined' && 'wakeLock' in navigator && typeof navigator.wakeLock?.request==='function') {
         const request=Promise.resolve().then(()=>signal.aborted ? null : navigator.wakeLock.request('screen')).catch(()=>null);
         request.then(lock=>{
           if(!lock)return;
@@ -128,6 +129,7 @@ export class MediaSaver {
       } else if(!blob && item.type==='blob') {
         blobToken=crypto.randomUUID();
         const metadata=await operationWait(this.readBlob(item.url,-1,blobToken),{signal,timeout:60000});signal.throwIfAborted();
+        if(!Number.isSafeInteger(metadata?.size) || metadata.size<=0 || !metadata.mime)throw new Error('ページ内動画の情報を取得できません。再スキャンしてください。');
         if(outputFormat==='mp4' && !/^video\/(?:mp4|x-m4v)(?:;|$)/i.test(metadata.mime))throw new Error('このページ内動画はMP4ではありません。「元の形式」で保存してください。');
         extension=/mp4|m4v/.test(metadata.mime) ? 'mp4' : /quicktime/.test(metadata.mime) ? 'mov' : /ogg/.test(metadata.mime) ? 'ogv' : 'webm';
         result.status='fetching';result.message='ページ内の動画ファイルを取得しています。';this.emit();
@@ -135,7 +137,7 @@ export class MediaSaver {
         while(offset<metadata.size) {
           signal.throwIfAborted();
           const part=await operationWait(this.readBlob(item.url,offset,blobToken),{signal});signal.throwIfAborted();
-          if(part.size!==metadata.size || part.mime!==metadata.mime || !part.bytes.length || part.bytes.length>262144 || offset+part.bytes.length>metadata.size)throw new Error('ページ内動画が変化しました。再スキャンしてください。');
+          if(part?.size!==metadata.size || part.mime!==metadata.mime || !part.bytes?.length || part.bytes.length>262144 || offset+part.bytes.length>metadata.size)throw new Error('ページ内動画が変化しました。再スキャンしてください。');
           parts.push(new Uint8Array(part.bytes));offset+=part.bytes.length;result.bytesReceived=offset;this.emit();
         }
         blob=new Blob(parts,{type:metadata.mime});
@@ -186,8 +188,8 @@ export class MediaSaver {
         await this.saveMobile(blob,result,extension,signal);
       }
     } catch(error) {
-      result.status=error.origins ? 'permission' : 'interrupted';
-      result.origins=error.origins;
+      result.status=error?.origins ? 'permission' : 'interrupted';
+      result.origins=error?.origins;
       result.message=operation.controller.signal.aborted ? '保存を停止しました。' : publicError(error);
     } finally {
       if(operation.wakeLock){const lock=operation.wakeLock;operation.wakeLock=null;void Promise.resolve().then(()=>lock.release()).catch(()=>{});}

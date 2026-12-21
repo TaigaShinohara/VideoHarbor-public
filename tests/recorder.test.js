@@ -1068,3 +1068,25 @@ test('screen recording ignores where the source tab goes',async t=>{
   assert.equal(await h.controller.sourceNavigated(undefined),false);
   assert.equal(h.controller.snapshot().phase,'recording');
 });
+
+test('missing video inspection or preparation releases the lock and gives a source error',async t=>{
+  for(const missing of ['inspect','prepare'])await t.test(missing,async t=>{
+    let preparations=0;
+    const h=harness(t,{inspectVideo:async()=>missing==='inspect'?null:{currentTime:0},
+      prepareVideo:async()=>{preparations++;return null;}});
+    assert.equal(await h.controller.start('video',false,'memory',videoReference),false);
+    assert.equal(preparations,missing==='inspect'?0:1);
+    assert.equal(h.releases(),1);
+    assert.match(h.controller.snapshot().message,/選んだ動画/);
+  });
+});
+
+test('a remote start rejection without a reason still closes the source',async t=>{
+  const remote=new RemoteRecorder();
+  remote.start=async()=>{throw null;};
+  const h=harness(t,{prepareVideo:async()=>remote});
+  assert.equal(await h.controller.start('video',false,'memory',videoReference),false);
+  assert.match(h.controller.snapshot().message,/録画を開始できません/);
+  assert.equal(remote.closed,1);
+  assert.equal(h.releases(),1);
+});

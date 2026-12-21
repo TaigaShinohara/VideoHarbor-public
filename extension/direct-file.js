@@ -3,7 +3,7 @@ import { operationWait } from './operation-wait.js';
 // Used only when the browser has no downloads API. Chrome keeps its native path.
 export async function readDirectFile(url,fetchResource,{signal,onProgress=()=>{},maxBytes=268435456}={}) {
   const response=await operationWait(fetchResource(url,{signal}),{signal,timeout:30000});
-  if(response.status!==200 || !response.body){void response?.body?.cancel().catch(()=>{});throw new Error('動画ファイル全体を取得できません。認証・配信元を確認してください。');}
+  if(response?.status!==200 || !response.body){void response?.body?.cancel().catch(()=>{});throw new Error('動画ファイル全体を取得できません。認証・配信元を確認してください。');}
   const mime=(response.headers.get('content-type') || '').split(';',1)[0].trim().toLowerCase();
   if(mime && !['application/octet-stream','binary/octet-stream','video/mp4','video/x-m4v','video/quicktime','video/webm','video/ogg','application/ogg'].includes(mime)) {
     void response.body.cancel().catch(()=>{});throw new Error('対応する動画ファイルではない応答が返されました。');

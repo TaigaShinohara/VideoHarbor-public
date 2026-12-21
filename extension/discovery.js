@@ -4,7 +4,7 @@ export const DISCOVERY_VERSION = 2;
 const LIMIT = 500, VIDEO_LIMIT = 100, PREVIOUS_LIMIT = 100;
 // A page-chosen document URL is copied into every record of its frame.
 const DOCUMENT_URL_LIMIT = 16384;
-const isVideoCandidate = item => !isImageResource(item.url,item.mime);
+const isVideoCandidate = item => typeof item?.url === 'string' && item.url.length > 0 && !isImageResource(item.url,item.mime);
 const priority = (item, previousURLs) => (item.playing ? 100000 : 0)+(item.visible ? 10000 : 0)
   +(item.discovery === 'loaded-history' ? 0 : 1000)+(!previousURLs.has(item.url) ? 100 : 0)
   +({video:5,'player-config':4,metadata:3,embed:3,'loaded-resource':2,link:1}[item.source] || 0);
@@ -16,15 +16,32 @@ const kindFor = item => {
 // Old sessions contain a cumulative URL list with potentially inherited parent
 // frame IDs. Retain those records as previous results, never trust their frame.
 const supportedCandidate = item => isVideoCandidate(item) && !isUnsupportedSiteURL(item?.url) && !isUnsupportedSiteURL(item?.documentURL);
+function records(values, accept = Boolean) {
+  if (!Array.isArray(values)) return [];
+  return values.every(accept) ? values : values.filter(accept);
+}
+function candidates(values) {
+  const items = records(values, supportedCandidate);
+  let cleaned = items;
+  items.forEach((item,index) => {
+    if (item.occurrences == null) return;
+    const occurrences = records(item.occurrences);
+    if (occurrences === item.occurrences) return;
+    if (cleaned === items) cleaned = items.slice();
+    cleaned[index] = {...item, occurrences};
+  });
+  return cleaned;
+}
 export function migrateDiscovery(state) {
   if (state.scan?.version === DISCOVERY_VERSION) {
-    const items = (state.items || []).filter(supportedCandidate), previousItems = (state.previousItems || []).filter(supportedCandidate);
-    const videoElements = (Array.isArray(state.videoElements) ? state.videoElements : []).filter(video => !isUnsupportedSiteURL(video?.documentURL));
-    if (items.length === (state.items || []).length && previousItems.length === (state.previousItems || []).length
-      && Array.isArray(state.videoElements) && videoElements.length === state.videoElements.length) return state;
-    return {...state,items,previousItems,videoElements,scan:{...state.scan,currentCount:items.length,previousCount:previousItems.length}};
+    const items = candidates(state.items), previousItems = candidates(state.previousItems);
+    const videoElements = records(state.videoElements, video => video && !isUnsupportedSiteURL(video.documentURL));
+    const frames = records(state.frames), notices = records(state.notices);
+    if (items === state.items && previousItems === state.previousItems && videoElements === state.videoElements
+      && frames === state.frames && notices === state.notices) return state;
+    return {...state,items,previousItems,videoElements,frames,notices,scan:{...state.scan,currentCount:items.length,previousCount:previousItems.length}};
   }
-  const previousItems = (state.items || []).filter(supportedCandidate).slice(-PREVIOUS_LIMIT).map(item => {
+  const previousItems = candidates(state.items).slice(-PREVIOUS_LIMIT).map(item => {
     const {frameId,documentId,occurrences,videoRef,configRef,frameToken,...safe} = item;
     return {...safe,discovery:'previous',legacy:true};
   });
@@ -46,7 +63,7 @@ export function discoverySnapshot(state, results, now = Date.now()) {
     else delete source.previewDataURL;
   };
   const videoPriority = video => (video.playing ? 100 : 0)+(video.visible ? 10 : 0);
-  for (const {result,frameId = 0,documentId} of results) {
+  for (const {result,frameId = 0,documentId} of records(results)) {
     if (result?.unsupportedSite || isUnsupportedSiteURL(result?.documentURL)) {
       notices.add(UNSUPPORTED_SITE_MESSAGE);
       continue;
@@ -56,7 +73,7 @@ export function discoverySnapshot(state, results, now = Date.now()) {
       notices.add('URLが長すぎる埋め込みページ・ページは調べませんでした。');
       continue;
     }
-    for (const entry of result.videoElements || []) {
+    for (const entry of records(result.videoElements)) {
       if (entry.elementTag !== 'VIDEO' || !entry.elementToken || entry.videoRef !== entry.elementToken || !result.frameToken || !result.documentURL) continue;
       const video={...entry,source:'video',origin:'dom',frameToken:result.frameToken,documentURL:result.documentURL,frameId,...(documentId ? {documentId} : {})};
       boundPreview(video);
@@ -76,7 +93,8 @@ export function discoverySnapshot(state, results, now = Date.now()) {
         notices.add('端末やLAN内を指す保存元は、安全のため除外しました。');
         continue;
       }
-      const occurrences = (item.occurrences?.length ? item.occurrences : [{source:item.source,origin:item.source === 'loaded-resource' ? 'performance' : 'dom'}]).map((entry,index) => {
+      const sources = records(item.occurrences);
+      const occurrences = (sources.length ? sources : [{source:item.source,origin:item.source === 'loaded-resource' ? 'performance' : 'dom'}]).map((entry,index) => {
         const occurrence = {...entry,frameToken:result.frameToken,documentURL:result.documentURL || entry.documentURL,frameId,...(documentId ? {documentId} : {}),id:entry.id || `${documentId || frameId}:${index}:${item.url}`};
         boundPreview(occurrence);
         return occurrence;
@@ -84,7 +102,7 @@ export function discoverySnapshot(state, results, now = Date.now()) {
       // Only a document's own output may receive its InjectionResult identity.
       incoming.push({...item,occurrences,frameId,...(documentId ? {documentId} : {}),frameToken:result.frameToken,type:kindFor(item)});
     }
-    for (const frame of result.frames || []) {
+    for (const frame of records(result.frames)) {
       if (isUnsupportedSiteURL(frame.url) || frame.url?.length > DOCUMENT_URL_LIMIT) continue;
       frames.push({...frame,parentFrameId:frameId,...(documentId ? {parentDocumentId:documentId} : {}),frameToken:result.frameToken,documentURL:result.documentURL || frame.documentURL});
     }

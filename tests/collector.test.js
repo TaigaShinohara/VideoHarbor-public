@@ -479,3 +479,15 @@ test('unresolved video source attributes remain private and can be checked befor
   assert.deepEqual(doc.__videoHarborDiscovery.videoSources.get(reference.elementToken).attributes,['/pending.webm?synthetic=one','/alternative.webm']);
   assert.equal(reference.attributes,undefined);assert.equal(reference.currentSrc,undefined);
 });
+
+test('a missing canvas context skips encoding but retains the video',t=>{
+  const rect={x:0,y:0,width:160,height:90,top:0,left:0,bottom:90,right:160};
+  const doc=documentFor([node('video',{src:'/clip.mp4'},{videoWidth:640,videoHeight:360,readyState:2,getBoundingClientRect:()=>rect})]);
+  let contexts=0,encoded=false;
+  doc.createElement=()=>({getContext(){contexts++;return null;},toDataURL(){encoded=true;}});
+  const result=scan(t,doc);
+  assert.equal(contexts,1);
+  assert.equal(encoded,false);
+  assert.equal(result.videoElements.length,1);
+  assert.ok(bySuffix(result,'clip.mp4'));
+});

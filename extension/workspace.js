@@ -349,7 +349,17 @@ async function jobAction(type) {
   try{applyState(await send(type));}catch(e){error(e);}finally{requestPending=false;updateSummary();}
 }
 function setupRecording() {
-  recorder = new RecorderController({source:state,onUpdate:updateRecording,acquire:async mode=>{try{return await send('capture',{mode});}catch(e){e.name='CaptureControlError';throw e;}},release:()=>send('release'),activateVideo:options=>activateVideoCapture({tabId:state.tabId,...options}),inspectVideo:async options=>{try{return await inspectVideoCapture({send,...options});}catch(e){e.name='CaptureControlError';throw e;}},prepareVideo:async options=>{try{return await prepareVideoCapture({send,...options});}catch(e){e.name='CaptureControlError';throw e;}}});
+  recorder = new RecorderController({
+    source:state,onUpdate:updateRecording,
+    acquire:async mode=>{
+      try { return await send('capture',{mode}); }
+      catch (error) { throw Object.assign(new Error(publicError(error)),{name:'CaptureControlError'}); }
+    },
+    release:()=>send('release'),
+    activateVideo:options=>activateVideoCapture({tabId:state.tabId,...options}),
+    inspectVideo:options=>inspectVideoCapture({send,...options}),
+    prepareVideo:options=>prepareVideoCapture({send,...options}),
+  });
   recordingResultView=new RecordingResultView({controller:recorder,showDownload:downloadId=>send('show-download',{downloadId})});
   initialRecorderMessage=recorder.snapshot().message;
   $('download-tab').addEventListener('click',()=>showView('download'));$('record-tab').addEventListener('click',()=>showView('record'));

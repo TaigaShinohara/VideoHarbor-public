@@ -134,7 +134,7 @@ function range(value) {
   const start=integer(match[1]),end=integer(match[2]);if(end<start)throw fail('DASHの部分取得範囲が不正です。');return {start,end};
 }
 // 266.266 s * 30000 is 7987980.000000001: rounding noise is not another segment.
-const segmentCount = (span,duration) => Math.ceil(span/duration-1e-6);
+const segmentCount = (span,duration) => Math.max(1,Math.ceil(span/duration-1e-6));
 function segmentTimeline(timeline,scale,periodDuration,startNumber,work) {
   const entries=children(timeline,'S');if(!entries.length || entries.length>SEGMENT_LIMIT || timeline.children.some(node=>node.name!=='S'))throw fail('DASHの区間時刻が空か大きすぎます。');
   const result=[];let time=0,number=startNumber;

@@ -93,8 +93,20 @@ const save = state => {
   next.then(clear,clear);
   return next;
 };
-const load = async id => { const state=(await sessionStore.get(PREFIX + id))[PREFIX + id]; return state ? remember(state.closed ? state : migrateDiscovery(state)) : state; };
-const all = async () => Object.entries(await sessionStore.get(null)).filter(([k]) => k.startsWith(PREFIX)).map(([,v])=>remember(v));
+// Normalize only storage clones. Live jobs may be held across an awaited download.
+function restore(state) {
+  if (!state || typeof state.id !== 'string') return null;
+  state.jobs = Array.isArray(state.jobs) ? state.jobs.filter(Boolean) : [];
+  if (state.closed) return state;
+  state.history = Array.isArray(state.history) ? state.history.filter(Boolean) : [];
+  return migrateDiscovery(state);
+}
+const load = async id => {
+  const state = restore((await sessionStore.get(PREFIX + id))[PREFIX + id]);
+  return state && remember(state);
+};
+const all = async () => Object.entries(await sessionStore.get(null))
+  .filter(([key]) => key.startsWith(PREFIX)).map(([,value]) => restore(value)).filter(Boolean).map(remember);
 const active = state => summarizeJobs(state.jobs).active > 0;
 async function scrubClosedTab(tabId) {
   closedTabs.add(tabId);
@@ -106,8 +118,9 @@ async function scrubClosedTab(tabId) {
   for(const state of knownStates.values()) if(state.workspaceTabId===tabId) close(state);
   // After worker restart there may be no in-memory state for this tab yet.
   const stored=await sessionStore.get(null);
-  for(const [key,state] of Object.entries(stored)) if(key.startsWith(PREFIX) && state.workspaceTabId===tabId && !closing.has(state.id)) {
-    close(knownStates.get(state.id) || state);
+  for(const [key,state] of Object.entries(stored)) if(key.startsWith(PREFIX) && state?.workspaceTabId===tabId && !closing.has(state.id)) {
+    const current = knownStates.get(state.id) || restore(state);
+    if (current) close(current);
   }
   await Promise.all(pending);
   return [...closing.values()];
@@ -129,7 +142,7 @@ async function workspaceURL(id, expected) {
   // Its own extension contexts provide the identity without broader permission.
   if(typeof chrome.runtime.getContexts==='function') {
     const contexts=await chrome.runtime.getContexts({contextTypes:['TAB'],tabIds:[id]});
-    const documentURL=contexts.find(context=>context.frameId===0)?.documentUrl;
+    const documentURL=contexts.find(context=>context?.frameId===0)?.documentUrl;
     if(!documentURL && tab.status==='loading')throw new Error('作業画面を読み込み中です。少し待ってから再試行してください。');
     return documentURL || null;
   }
@@ -214,7 +227,7 @@ async function scan(state) {
   let results;
   try { results = await inject({target:{tabId:state.tabId,allFrames:true},func:collect,args:[state.items.map(item=>item.url)]}); }
   catch { results = await inject({target:{tabId:state.tabId},func:collect,args:[state.items.map(item=>item.url)]}); }
-  const collected = results.filter(r=>r.result?.items);
+  const collected = (results || []).filter(r=>Array.isArray(r?.result?.items));
   if (!collected.length) throw new Error('ページの動画を取得できませんでした。元ページからやり直してください。');
   const snapshot = discoverySnapshot(state,collected);
   // Resolve all grants before replacing the snapshot. No partial result survives
@@ -278,7 +291,7 @@ async function locate(state, ref) {
   let results;
   try {results=await inject({target,func:locateSourceElement,args:[ref.frameToken,ref.elementToken,ref.documentURL]});}
   catch {throw new Error('元ページの出典が変わりました。再スキャンしてください。');}
-  if (!results.some(result=>result.result?.found)) throw new Error('元ページにこの出典が見つかりません。再スキャンしてください。');
+  if (!results?.some(result=>result?.result?.found)) throw new Error('元ページにこの出典が見つかりません。再スキャンしてください。');
   await chrome.tabs.update(state.tabId,{active:true});
   return {found:true};
 }
@@ -326,7 +339,7 @@ async function videoControl(state, message) {
       chrome.scripting.executeScript({target,func:controlPageVideo,args:[request]}),
       new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error('動画の取得が応答しません。取得済みのデータを確認してください。')),5000);}),
     ]);
-    const result = results?.find(value => value.frameId === (ref.frameId || 0) && (!ref.documentId || value.documentId === ref.documentId))?.result;
+    const result = results?.find(value => value?.frameId === (ref.frameId || 0) && (!ref.documentId || value.documentId === ref.documentId))?.result;
     if (!result) throw new Error('動画の取得が終了しました。取得済みのデータを確認してください。');
     if (message.command === 'close' && lock.videoSource) { delete lock.videoSource; await sessionStore.set({captureLock:lock}); }
     return result;
@@ -393,12 +406,12 @@ async function claim(state, instance, mode, wantStream = true) {
     if (!tab || tab.url !== state.url) throw new Error('元ページが閉じられたか移動しました。拡張を押し直してください。');
     if (isUnsupportedSiteURL(tab.url)) throw new Error(UNSUPPORTED_SITE_MESSAGE);
     const captured = await chrome.tabCapture.getCapturedTabs();
-    if (captured.some(t=>t.tabId === state.tabId && t.status !== 'stopped' && t.status !== 'error')) throw new Error('このタブはすでに録画されています。');
+    if (captured.some(t=>t?.tabId === state.tabId && t.status !== 'stopped' && t.status !== 'error')) throw new Error('このタブはすでに録画されています。');
     return {streamId:await chrome.tabCapture.getMediaStreamId({targetTabId:state.tabId,consumerTabId:state.workspaceTabId})};
   } catch(error) { await sessionStore.remove('captureLock'); throw error; }
 }
 chrome.runtime.onMessage.addListener((message,sender,respond) => {
-  if (!sender.url?.startsWith(chrome.runtime.getURL('workspace.html')) || sender.id !== chrome.runtime.id) return;
+  if (!message || !sender.url?.startsWith(chrome.runtime.getURL('workspace.html')) || sender.id !== chrome.runtime.id) return;
   const schedule=['capture','hello','release','video-control'].includes(message.type) ? captureSerial
     : message.type==='blob-read' ? task=>Promise.resolve().then(task) : serial;
   const run = () => schedule(async () => {

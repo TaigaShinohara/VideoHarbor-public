@@ -80,7 +80,7 @@ class VideoCapture extends EventTarget {
       let response;
       try { response = await this.request('poll', {ack: this.ack}); }
       catch (error) {
-        if (error.definitive || ++this.failedPolls > MAX_RETRIES) throw error;
+        if (error?.definitive || ++this.failedPolls > MAX_RETRIES) throw error;
         // The background spaces failed polls; a page timer could be a minute late.
         this.nextDelay = 0;
         return;
@@ -158,7 +158,7 @@ class VideoCapture extends EventTarget {
       try { this.update(await this.request('stop')); this.schedule(0); return; }
       catch (error) {
         if (this.closed || this.stopped) return;
-        if (error.definitive || attempt >= MAX_RETRIES) { this.fail(safeMessage(error), true); return; }
+        if (error?.definitive || attempt >= MAX_RETRIES) { this.fail(safeMessage(error), true); return; }
       }
     }
   }
@@ -213,7 +213,7 @@ export function activateVideoCapture({tabId, reference}) {
   return Promise.race([Promise.resolve(activation),new Promise((_,reject)=>{
     timer=setTimeout(()=>reject(new Error('元ページで動画の確認が応答しません。ページの状態を確認して、もう一度お試しください。')),5000);
   })]).then(results => {
-    const response = results?.find(value => value.frameId === (reference.frameId || 0)
+    const response = results?.find(value => value?.frameId === (reference.frameId || 0)
       && (!reference.documentId || value.documentId === reference.documentId))?.result;
     if (!response || response.error) throw failed(response?.error);
     return response;

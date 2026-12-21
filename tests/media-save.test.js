@@ -709,3 +709,23 @@ test('a protected page video is refused instead of being copied',async t=>{
   assert.equal(result.status,'interrupted');assert.match(result.message,/暗号化/);assert.equal(result.blob,undefined);
   assert.equal(h.calls.some(call=>call[0]==='download'),false);
 });
+
+test('incomplete blob replies interrupt saving and release the page without downloading',async t=>{
+  const h=harness(t);
+  for(const missing of ['metadata','part','bytes','rejection']){
+    let released=false;
+    h.readBlob=async(url,offset)=>{
+      if(offset===-2){released=true;return {released:true};}
+      if(missing==='rejection')throw null;
+      if(offset===-1 ? missing==='metadata' : missing==='part')return null;
+      return {size:3,mime:'video/webm',bytes:null};
+    };
+    await h.saver.start(blobItem,'Title');
+    const result=h.saver.status(blobItem.url);
+    assert.equal(result.status,'interrupted');
+    assert.match(result.message,/再スキャン|処理に失敗/);
+    assert.equal(released,true);
+    assert.equal(h.saver.busy,false);
+  }
+  assert.equal(h.calls.some(call=>call[0]==='download'),false);
+});
