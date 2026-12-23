@@ -146,6 +146,7 @@ function updateMediaUI() {
   for(const id of ['save-retained-media','discard-retained-media'])$(id).disabled=mediaSaver.busy || Boolean(recorder?.busy);
   document.body.classList.toggle('media-saving',mediaSaver.busy);
   $('media-panel').hidden=!mediaSaver.busy;
+  $('media-cancel').textContent=current?.status==='sharing' ? '応答待ちを停止' : '保存を停止';
   if(current) {
     $('media-status').textContent=current.message;
     $('media-progress').textContent=progressText;

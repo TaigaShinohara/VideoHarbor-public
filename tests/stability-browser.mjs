@@ -81,10 +81,10 @@ try {
 
   // Exercise the actual workspace direct-save handler with downloads absent.
   await a.evaluate(()=>{
-    globalThis.chrome={...chrome,downloads:undefined};window.shares=[];window.shareFailure=true;
+    globalThis.chrome={...chrome,downloads:undefined};window.shares=[];window.shareAttempts=0;
     Object.defineProperty(navigator,'canShare',{configurable:true,value:()=>true});
     Object.defineProperty(navigator,'share',{configurable:true,value:async data=>{
-      if(shareFailure)throw new DOMException('synthetic activation failure','NotAllowedError');
+      if(++shareAttempts===1)return new Promise(()=>{});
       const bytes=await data.files[0].arrayBuffer();
       shares.push({active:navigator.userActivation.isActive,name:data.files[0].name,hash:Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))).map(b=>b.toString(16).padStart(2,'0')).join('')});
     }});
@@ -93,7 +93,12 @@ try {
   assert.ok(directId);await a.locator(`.direct-save[data-candidate-id="${directId}"]`).click();await a.waitForFunction(()=>!__saver.busy&&__saver.retained());
   assert.equal(await a.evaluate(()=>__saver.retained()[1].status),'ready');
   assert.equal(await a.locator('#retained-media').isVisible(),true);
-  const count=requests;await a.evaluate(()=>{shareFailure=false;});
+  const count=requests;
+  assert.equal(await a.evaluate(()=>shareAttempts),0);
+  await a.locator(`.direct-save[data-candidate-id="${directId}"]`).click();
+  assert.equal(await a.evaluate(()=>shareAttempts),1);
+  await a.locator('#media-cancel').click();
+  await a.waitForFunction(()=>!__saver.busy && __saver.retained()[1].status==='ready');
   await a.locator('#save-retained-media').click();await a.waitForFunction(()=>shares.length===1);
   const shared=await a.evaluate(()=>shares[0]);assert.equal(shared.hash,hash);assert.equal(shared.active,true);assert.equal(shared.name.includes('/'),false);
   assert.equal(requests,count,'retry shares the retained payload without a network request');
