@@ -69,12 +69,7 @@ export class MediaSaver {
     // Data kept after a failed conversion may be saved as-is or converted again.
     if(held && (held[0]!==item.url || (held[1].outputFormat!==outputFormat && !held[1].unconverted)))throw new Error('準備済みの動画を保存・共有するか、明示的に破棄してから別の動画・形式を取得してください。');
     if(previous?.blob && !chrome.downloads?.download) {
-      this.busy=true;this.current=item.url;
-      // Invoke shareFile immediately, before the first await, using the retained file.
-      const sharing=shareFile(previous.blob,previous.downloadName);
-      this.emit();
-      return sharing.then(outcome=>{Object.assign(previous,outcome);return outcome.status==='shared';})
-        .finally(()=>{this.busy=false;this.current=null;this.emit();});
+      return this.shareRetained(item.url,previous);
     }
     if((previous?.origins || []).some(isUnsupportedSiteURL))throw new Error(UNSUPPORTED_SITE_MESSAGE);
     const permission=!previous?.blob && previous?.origins?.length ? chrome.permissions.request({origins:previous.origins}) : Promise.resolve(true);
@@ -185,7 +180,9 @@ export class MediaSaver {
         } catch { /* The confirmed completion remains valid if its optional location is unavailable. */ }
         result.status='complete';result.message=`保存完了 · ${extension.toUpperCase()}${result.audioUnverified ? ' · 音声の有無は未確認' : ''}`;delete result.blob;
       } else {
-        await this.saveMobile(blob,result,extension,signal);
+        // Acquisition can outlive Safari's user activation. Only share on a fresh tap.
+        result.status='ready';
+        result.message='動画を保持しています。「端末に保存」または「準備済みの動画を保存・共有」を押してください。';
       }
     } catch(error) {
       result.status=error?.origins ? 'permission' : 'interrupted';
@@ -201,12 +198,27 @@ export class MediaSaver {
       if(this.operation===operation){this.operation=null;this.busy=false;this.current=null;this.downloadId=null;this.controller=null;this.emit();}
     }
   }
-  async saveMobile(blob,result,extension,signal) {
-    signal.throwIfAborted();
-    Object.assign(result,await shareFile(blob,result.downloadName));
-    // Retain the payload even after OS handoff: the receiving app's file write
-    // is outside this page's observation. Only explicit discard removes it.
-    result.blob=blob;
+  async shareRetained(url,result) {
+    const controller=new AbortController();
+    this.operation={controller,downloadId:null};
+    this.controller=controller;this.busy=true;this.current=url;
+    result.status='sharing';result.message='共有先の応答を待っています。';
+    try {
+      // Call synchronously in the tap handler, before any await or UI update.
+      const sharing=shareFile(result.blob,result.downloadName);
+      this.emit();
+      const outcome=await operationWait(sharing,{signal:controller.signal,timeout:60000});
+      Object.assign(result,outcome);
+      return outcome.status==='shared';
+    } catch {
+      // Stop waiting locally. A late OS response must not overwrite a retry.
+      result.status='ready';
+      result.message=(controller.signal.aborted ? '共有の応答待ちを停止しました。' : '共有の結果を確認できませんでした。')
+        +'動画は保持しています。保存先を確認し、必要なら再試行してください。';
+      return false;
+    } finally {
+      this.operation=null;this.controller=null;this.busy=false;this.current=null;this.emit();
+    }
   }
   waitForDownload(id) {
     return new Promise((resolve,reject)=> {

@@ -589,7 +589,7 @@ test('workspace disposal terminates pending processing and prevents later starts
   assert.equal(h.calls.some(call=>call[0]==='objectURL'||call[0]==='download'),false);
 });
 
-test('mobile context without chrome.downloads uses navigator.share when available',async t=>{
+test('mobile acquisition never auto-shares and the retained button shares synchronously',async t=>{
   const shared=[];
   const originalShare=navigator.share, originalCanShare=navigator.canShare;
   Object.defineProperty(navigator,'share',{configurable:true,value:async data=>{shared.push(data);return true;}});
@@ -603,12 +603,46 @@ test('mobile context without chrome.downloads uses navigator.share when availabl
   const h=harness(t,{withoutDownloads:true});
   await h.saver.start(blobItem,'Mobile Title');
   const result=h.saver.status(blobItem.url);
+  assert.equal(result.status,'ready');
+  assert.equal(shared.length,0);
+  const sharing=h.saver.retry(blobItem.url);
+  assert.equal(shared.length,1);
+  await sharing;
   assert.equal(result.status,'shared');
   assert.ok(result.blob);
   assert.equal(shared.length,1);
   assert.ok(shared[0].files?.[0] instanceof File);
   assert.match(result.message,/共有先へ渡しました/);
 });
+
+for(const stop of ['cancel','timeout']) {
+  test(`mobile share releases busy state on ${stop} and ignores late completion`,async t=>{
+    const h=harness(t,{withoutDownloads:true});
+    await h.saver.start(blobItem,'Mobile Title');
+    const result=h.saver.status(blobItem.url),blob=result.blob;
+    const pending=deferred();
+    const original=Object.getOwnPropertyDescriptor(navigator,'share');
+    Object.defineProperty(navigator,'share',{configurable:true,value:()=>pending.promise});
+    t.after(()=>{if(original)Object.defineProperty(navigator,'share',original);else delete navigator.share;});
+    t.mock.timers.enable({apis:['setTimeout']});
+    const wait=h.saver.retry(blobItem.url);
+    assert.equal(result.status,'sharing');
+    assert.equal(h.saver.busy,true);
+    if(stop==='cancel')h.saver.cancel();else t.mock.timers.tick(60000);
+    assert.equal(await wait,false);
+    assert.equal(h.saver.busy,false);
+    assert.equal(result.status,'ready');
+    assert.equal(result.blob,blob);
+    const next=deferred();
+    Object.defineProperty(navigator,'share',{configurable:true,value:()=>next.promise});
+    const retry=h.saver.retry(blobItem.url);
+    pending.resolve();await tick();
+    assert.equal(result.status,'sharing');
+    assert.equal(h.saver.busy,true);
+    next.resolve();assert.equal(await retry,true);
+    assert.equal(result.status,'shared');
+  });
+}
 
 test('mobile context transitions to ready when user gesture expires and shares on next tap',async t=>{
   const shared=[];
@@ -639,6 +673,10 @@ test('mobile context transitions to ready when user gesture expires and shares o
   assert.match(readyResult.message,/保持/);
   assert.equal(shared.length,0);
 
+  assert.equal(attempts,0);
+  assert.equal(await h.saver.retry(blobItem.url),false);
+  assert.equal(attempts,1);
+  assert.equal(readyResult.status,'ready');
   // User taps "端末に保存" with fresh user gesture
   h.readBlob=()=>{throw new Error('source has expired');};
   const sharing=h.saver.start(blobItem,'Mobile Title');
