@@ -54,7 +54,7 @@ class Recorder extends EventTarget {
 }
 
 function harness(t, options = {}) {
-  const names = ['navigator', 'MediaRecorder', 'showSaveFilePicker', 'chrome', 'AudioContext', 'performance', 'setInterval', 'clearInterval'];
+  const names = ['navigator', 'MediaRecorder', 'showSaveFilePicker', 'chrome', 'AudioContext', 'performance', 'setInterval', 'clearInterval', 'HTMLVideoElement'];
   const original = new Map(names.map((name) => [name, Object.getOwnPropertyDescriptor(globalThis, name)]));
   const listeners = new Set();
   const captured = [];
@@ -89,7 +89,8 @@ function harness(t, options = {}) {
     search: async () => [{ id: 42, state: 'complete' }],
     onChanged: { addListener: (fn) => listeners.add(fn), removeListener: (fn) => listeners.delete(fn) },
   };
-  Object.defineProperty(globalThis, 'chrome', { configurable: true, value: { downloads } });
+  Object.defineProperty(globalThis, 'HTMLVideoElement', { configurable: true, value: class HTMLVideoElement { captureStream() { return resultStream; } } });
+  Object.defineProperty(globalThis, 'chrome', { configurable: true, value: { downloads, tabCapture: { getMediaStreamId: async () => 'one-use' } } });
   let releases = 0;
   const controller = new RecorderController({ source: { tabId: 1, title: 'A:/test', url: options.sourceUrl || 'https://example.test' },
     acquire: async (mode) => { calls.push(`acquire:${mode}`); return options.acquire ? options.acquire(mode) : { streamId: 'one-use' }; },
@@ -1079,6 +1080,31 @@ test('missing video inspection or preparation releases the lock and gives a sour
     assert.equal(h.releases(),1);
     assert.match(h.controller.snapshot().message,/選んだ動画/);
   });
+});
+
+test('display capture omits Chrome-only keys when the browser does not list them',async t=>{
+  const h=harness(t);
+  h.mediaDevices.getSupportedConstraints=()=>({width:true,height:true});
+  await h.controller.start('display',false,'memory');
+  assert.deepEqual(h.captured[0],{video:true,audio:false});
+  await h.controller.stop();
+});
+
+test('video recording is refused when captureStream is missing',async t=>{
+  const h=harness(t,{prepareVideo:async()=>{throw new Error('should not prepare');}});
+  delete HTMLVideoElement.prototype.captureStream;
+  assert.equal(await h.controller.start('video',false,'memory',videoReference),false);
+  assert.match(h.controller.snapshot().message,/選んだ動画だけ/);
+  assert.equal(h.controller.snapshot().capture.video,false);
+  assert.equal(h.releases(),0);
+});
+
+test('tab recording is refused when tabCapture is missing',async t=>{
+  const h=harness(t);
+  delete chrome.tabCapture;
+  assert.equal(await h.controller.start('tab',false,'memory'),false);
+  assert.match(h.controller.snapshot().message,/元のタブ全体/);
+  assert.equal(h.controller.snapshot().capture.tab,false);
 });
 
 test('a remote start rejection without a reason still closes the source',async t=>{

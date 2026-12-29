@@ -62,6 +62,7 @@
       <div id="frame-access" class="embedded-section" hidden>
         <h3>埋め込み動画の検出</h3>
         <p class="hint">外部サイトの埋め込み動画を調べるには、アクセス許可が必要です。</p>
+        <p id="frame-access-status" class="hint" role="status" hidden></p>
         <div id="frame-sites" class="embed-list"></div>
       </div>
       <details id="unsupported" class="disclosure" hidden>
@@ -84,6 +85,7 @@
           <p class="hint"><strong>保存形式:</strong> MP4で保存できる動画はMP4、それ以外は元の形式が最初に選ばれます。対応するHLSは再圧縮せずMP4にまとめます。</p>
           <p class="hint"><strong>対応形式:</strong> 通常の動画ファイル、未暗号化のHLS・DASHに対応しています。1動画あたり最大256 MiBまで処理可能です。</p>
           <p class="hint"><strong>ご注意:</strong> ライブ配信・暗号化（DRM）された動画は保存できません。処理中はこのタブを閉じないでください。</p>
+          <p class="hint"><strong>ブラウザによる違い:</strong> 保存は、ブラウザのダウンロード機能がない場合は共有シートから端末へ渡します。録画できる範囲はブラウザによって異なり、使えない方法は選べません。サイトへのアクセス許可や、未保存のまま閉じる確認は、ブラウザ自身の画面で出ます。</p>
           <p class="hint"><button id="open-guide" class="secondary">使い方ガイドを見る</button></p>
         </div>
       </details>
@@ -104,6 +106,7 @@
       <div id="record-settings" class="record-settings">
         <fieldset id="record-options" class="record-options-fieldset">
           <legend class="options-legend">録画する範囲</legend>
+          <p id="capability-note" class="hint" hidden></p>
           <div class="target-options">
             <label class="target-option" title="ページ内の動画だけを切り抜いて録画">
               <input type="radio" name="record-mode" value="video" checked>
@@ -228,6 +231,8 @@
           <div class="help-content">
             <p><strong>動画のみの録画:</strong> ページのメニューや動画に重ねた字幕は映りません。動画に焼き付いた字幕は残ります。</p>
             <p><strong>タブ・画面の録画:</strong> 選んだ範囲に映る通知や個人情報にご注意ください。</p>
+            <p><strong>使えない録画:</strong> ブラウザが対応していない方法は選べません。その場合は、使える録画か「動画を保存」、または端末の画面収録をお使いください。</p>
+            <p><strong>閉じる確認:</strong> 未保存の動画や録画があるときに作業タブを閉じると、ブラウザが確認を出します。表示される名前はブラウザ側のものです。</p>
           </div>
         </details>
       </div>
@@ -242,7 +247,7 @@
           <li><strong>読み取るもの:</strong> 拡張アイコンを押したページのURL、タイトル、動画の情報（URL・長さ・一場面の画像）。</li>
           <li><strong>使う目的:</strong> 動画を一覧にし、選んだ動画や画面を保存・録画するためだけに使います。</li>
           <li><strong>送り先:</strong> すべてこの端末内で処理します。開発者や第三者には送りません。保存する動画は、その配信元から取得します。</li>
-          <li><strong>残るもの:</strong> 作業情報は作業タブを閉じると消します。保存したファイル、ダウンロード履歴、同意とガイドの版番号は端末に残ります。</li>
+          <li><strong>残るもの:</strong> 作業情報は作業タブを閉じると消します。保存したファイルと、同意・ガイドの版番号は端末に残ります。ブラウザのダウンロード履歴に残る場合もあります。</li>
         </ul>
         <p class="hint" lang="en">VideoHarbor reads the URL, title and video details of the page where you clicked its icon, only to list, save or record videos. Everything stays on this device and is never sent to the developer.</p>
       </div>

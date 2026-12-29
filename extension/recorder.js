@@ -1,6 +1,7 @@
 import { outputName } from './filenames.js';
 import { shareFile } from './file-share.js';
 import { isUnsupportedSiteURL, UNSUPPORTED_SITE_MESSAGE } from './utils.js';
+import { displayCaptureConstraints, recordingCapabilities, unavailableRecordMessage } from './capabilities.js';
 
 // Only these exact summaries repeat the panel. Stop reasons and warnings stay visible.
 const STATUS_MESSAGES = {
@@ -93,7 +94,8 @@ export class RecorderController {
       downloadId: this._result?.downloadId ?? null,
       resultPlaybackAvailable: Boolean(this._result?.blob || this._result?.readHandle),
       diskAvailable: typeof globalThis.showSaveFilePicker === 'function',
-      recorderAvailable: Boolean(supportedMime()),
+      recorderAvailable: Boolean(supportedMime()) && recordingCapabilities().any,
+      capture: recordingCapabilities(),
       mime: value?.mime || 'video/webm',
       format: 'WebM',
       playbackBlocked: this._session?.audioContext?.state === 'suspended',
@@ -161,9 +163,12 @@ export class RecorderController {
       return Promise.resolve(this._refuse('先に保存先のファイルを選んでください。'));
     }
     const mime = supportedMime();
-    if (!mime || !globalThis.navigator?.mediaDevices) {
-      return Promise.resolve(this._refuse('この環境ではWebMの録画を利用できません。iOS/Androidの標準画面収録をご利用いただくか、「動画を保存」から直接保存をお試しください。'));
+    const capture = recordingCapabilities();
+    if (!mime || !globalThis.navigator?.mediaDevices || !capture.any) {
+      return Promise.resolve(this._refuse('この環境ではWebMの録画を利用できません。端末の画面収録をご利用いただくか、「動画を保存」から直接保存をお試しください。'));
     }
+    const unavailable = unavailableRecordMessage(mode, capture);
+    if (unavailable) return Promise.resolve(this._refuse(unavailable));
     const op = { mode, audio: false, audioRequested: Boolean(audio), output, mime, cancelled: false, locked: false,
       outputHandle: output === 'file' ? this._pendingOutputHandle : null,
       stream: null, remote: null, reference, writable: null, audioContext: null, trackListeners: [],
@@ -184,10 +189,7 @@ export class RecorderController {
       }
       if (mode === 'display') {
         // No lock, messaging or disk await may precede this call in the click handler.
-        capturePromise = navigator.mediaDevices.getDisplayMedia({
-          video: true, audio: op.audioRequested, selfBrowserSurface: 'exclude',
-          systemAudio: op.audioRequested ? 'include' : 'exclude',
-        });
+        capturePromise = navigator.mediaDevices.getDisplayMedia(displayCaptureConstraints(op.audioRequested));
       }
     } catch (error) {
       if (mode === 'video') { activationPromise = Promise.reject(error); activationPromise.catch(() => {}); }
@@ -713,7 +715,7 @@ export class RecorderController {
       this._message = cancellation(error)
         ? '保存をキャンセルしました。録画データは保持しています。'
         : downloadId !== undefined && !terminal
-          ? '保存の完了を確認できませんでした。二重に保存しないよう、先にChromeのダウンロード履歴を確認してください。録画データは保持しています。'
+          ? '保存の完了を確認できませんでした。二重に保存しないよう、先にブラウザのダウンロード履歴を確認してください。録画データは保持しています。'
           : '保存できませんでした。録画データは保持しています。保存先を確認して再試行してください。';
       return false;
     } finally {

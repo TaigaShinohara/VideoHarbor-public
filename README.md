@@ -3,11 +3,11 @@
 [![CI](https://github.com/TaigaShinohara/VideoHarbor-public/actions/workflows/ci.yml/badge.svg)](https://github.com/TaigaShinohara/VideoHarbor-public/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Manifest V3](https://img.shields.io/badge/Manifest-V3-success.svg)](extension/manifest.json)
-[![Platform](https://img.shields.io/badge/Platform-Chrome%20116%2B%20%7C%20Safari%20(simulator%20only)-orange.svg)](docs/SAFARI-MOBILE.md)
+[![Platform](https://img.shields.io/badge/Platform-Chrome%20116%2B%20%7C%20Safari%20(macOS%20checked)-orange.svg)](docs/SAFARI-MOBILE.md)
 
 [English](README_EN.md) | 日本語
 
-動画の直接保存と、選んだ動画だけ・タブ全体・画面・ウィンドウの録画を選べるオープンソースのブラウザ拡張機能（Chrome。Safari Web Extensionへの変換はシミュレータ確認まで）。操作画面は日本語のみです。
+動画の直接保存と、選んだ動画だけ・タブ全体・画面・ウィンドウの録画を選べるオープンソースのブラウザ拡張機能（Chrome。Safariではブラウザが対応する保存と録画だけを選べます）。操作画面は日本語のみです。
 
 完全ローカル処理・外部通信ゼロ・ビルドステップ不要の軽量設計。HLS/DASHのMP4まとめ保存や、動画要素のみのWebM録画に対応しています。
 
@@ -18,9 +18,9 @@
 3. 通常のWebページを開き、拡張アイコンからVideoHarborを開きます。
 4. 「動画を保存」で候補ごとの「保存形式」を選んで保存します。録画する場合は「録画する」で設定を確認して明示的に開始します。
 
-## Safari へ読み込む（実機は未確認）
+## Safari へ読み込む（物理iPhoneは未確認）
 
-Safari Web Extension へ変換できます。確認はiOSシミュレータ（Safari）までで、物理のiPhone/iPad、macOSのSafari、iOS 15での動作は未確認です。変換・読み込み手順は [docs/SAFARI-MOBILE.md](docs/SAFARI-MOBILE.md) を参照してください。Web Share APIによる「写真」や「ファイル」への直接保存、セーフエリア・タッチ操作（最低44pxタップ領域）、Screen Wake Lock によるスリープ防止に対応しています。
+Safari Web Extension へ変換できます。macOS Safari では、ローカルの合成ページで検出と共有シートへの保存、使える録画方法の案内まで確認しました。物理のiPhone/iPad、iOSシミュレータ上の拡張操作、iOS 15は未確認です。Safariでは選んだ動画だけ・元のタブ全体の録画は使えず、画面・ウィンドウの録画か「動画を保存」を使います。変換・読み込み手順は [docs/SAFARI-MOBILE.md](docs/SAFARI-MOBILE.md) を参照してください。Web Share APIによる「写真」や「ファイル」への直接保存、セーフエリア・タッチ操作（最低44pxタップ領域）、Screen Wake Lock によるスリープ防止に対応しています。
 
 ビルド・APIキー・アカウント登録は不要です。実行時の外部ライブラリ・サーバーは使いません。
 

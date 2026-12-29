@@ -220,5 +220,7 @@ export function publicError(error) {
   if (name === 'NotAllowedError' || name === 'AbortError') return '操作がキャンセルされたか、許可されませんでした。';
   if (name === 'NotFoundError') return '対象が見つかりません。元のページを開き直してください。';
   // Browser errors may contain signed media URLs. Keep those out of UI reports.
-  return String(error?.message || error || '処理に失敗しました。').replace(/(?:https?|blob|data):\S+/gi,'[URL]').slice(0,180);
+  const raw = typeof error === 'string' ? error : error?.message;
+  const text = typeof raw === 'string' && raw && raw !== '[object Object]' ? raw : '処理に失敗しました。';
+  return text.replace(/(?:https?|blob|data):\S+/gi,'[URL]').slice(0,180);
 }
