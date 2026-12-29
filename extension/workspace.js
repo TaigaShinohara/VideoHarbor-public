@@ -136,6 +136,7 @@ function updateSummary() {
       const url=elementURL(el);
       el.disabled=busy || Boolean(retained && url && url!==retained[0] && (el.classList.contains('direct-save') || el.classList.contains('media-save')))
         || (el.classList.contains('record-video-button') && !recordingCapabilities().video);
+      if(el.classList.contains('record-video-button')) el.hidden=!recordingCapabilities().video;
     }
   }
   $('record-tab').disabled=mediaSaver.busy;
@@ -344,7 +345,7 @@ async function scan() {
   const rescanning=Boolean(state?.scanned);
   loading=true;clearError();updateSummary();$('message').textContent='ページから候補を探しています…';
   try { applyState(await send('scan'));render();if(!sourceBlocked())$('message').textContent=rescanning ? '候補を更新しました。' : '';return true; }
-  catch(e){error(e);$('message').textContent='取得できませんでした。元ページからやり直せます。';return false;}
+  catch(e){error(e);$('message').textContent=sourceReadable() ? '取得できませんでした。元ページからやり直せます。' : 'このページでは取得できません。通常のHTTP/HTTPSページで開き直してください。';return false;}
   finally {
     loading=false;updateSummary();
     if(fromEmpty && (document.activeElement===document.body || document.activeElement===$('empty-scan'))) $($('empty').hidden ? 'download-heading' : 'empty-scan').focus({preventScroll:true});
@@ -353,13 +354,23 @@ async function scan() {
 const EMPTY_TITLE=$('empty')?.querySelector('h3')?.textContent;
 const EMPTY_COPY=$('empty')?.querySelector('p')?.textContent;
 function sourceBlocked() { return Boolean(state && isUnsupportedSiteURL(state.url)); }
+function sourceReadable() { return Boolean(state?.url && /^https?:\/\//.test(state.url)); }
 function render() {
   $('notices').textContent=displayText(state.notices.join(' '));$('notices').hidden=!state.notices.length;
   const emptyTitle=$('empty')?.querySelector('h3'), emptyCopy=$('empty')?.querySelector('p');
   if(emptyTitle && emptyCopy) {
-    emptyTitle.textContent=sourceBlocked() ? UNSUPPORTED_SITE_MESSAGE : EMPTY_TITLE;
-    emptyCopy.textContent=sourceBlocked() ? 'このページでは動画の検出、保存、動画だけの録画、タブの録画は行いません。画面・ウィンドウの録画は引き続き使えます。 Screen and window recording remains available.' : EMPTY_COPY;
+    if(sourceBlocked()) {
+      emptyTitle.textContent=UNSUPPORTED_SITE_MESSAGE;
+      emptyCopy.textContent='このページでは動画の検出、保存、動画だけの録画、タブの録画は行いません。画面・ウィンドウの録画は引き続き使えます。 Screen and window recording remains available.';
+    } else if(!sourceReadable()) {
+      emptyTitle.textContent='このページでは動画を探せません';
+      emptyCopy.textContent='通常のHTTP/HTTPSページで拡張アイコンを押してください。';
+    } else {
+      emptyTitle.textContent=EMPTY_TITLE;
+      emptyCopy.textContent=EMPTY_COPY;
+    }
   }
+  if($('empty-scan'))$('empty-scan').hidden=!sourceReadable() && !sourceBlocked();
   if(sourceBlocked())$('message').textContent=UNSUPPORTED_SITE_MESSAGE;
   KIND === 'images' ? renderImages() : renderVideos();
   if(KIND==='videos')updateVideoChoices();
