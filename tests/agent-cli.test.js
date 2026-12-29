@@ -82,7 +82,9 @@ test('plan-save plans an MP4 with a deterministic filename under --now', () => {
     const second = run(args, dir);
     assert.equal(first.status, 0);
     assert.equal(first.body.data.supported, true);
-    assert.match(first.body.data.output.filename, /^VideoHarbor\/2026-11-24\/video-\d+-\d+\.mp4$/);
+    const local = new Date('2026-11-24T00:00:00Z');
+    const localDate = `${local.getFullYear()}-${String(local.getMonth()+1).padStart(2,'0')}-${String(local.getDate()).padStart(2,'0')}`;
+    assert.match(first.body.data.output.filename, new RegExp(`^VideoHarbor/${localDate}/video-\\d+-\\d+\\.mp4$`));
     assert.equal(first.body.data.output.filename, second.body.data.output.filename);
     assert.equal(first.body.data.execution, 'human_only');
   } finally { rmSync(dir, {recursive: true, force: true}); }

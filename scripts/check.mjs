@@ -32,7 +32,13 @@ for(const name of await readdir(new URL('extension/',root))) {
   for(const m of source.matchAll(/from\s+['"](\.\/[^'"]+)['"]/g)) await readFile(new URL(m[1],path));
   for(const m of source.matchAll(/new URL\(['"](\.\/[^'"]+)['"],\s*import\.meta\.url\)/g)) await readFile(new URL(m[1],path));
 }
-for(const path of ['workspace.html','workspace.css',manifest.background.service_worker]) await readFile(new URL('extension/'+path,root));
+for(const path of ['workspace.html','workspace.css','limit.html','capabilities.js',manifest.background.service_worker]) await readFile(new URL('extension/'+path,root));
+const limitHtml=await readFile(new URL('extension/limit.html',root),'utf8');
+assert.ok(!/<script/i.test(limitHtml),'limit page must not run scripts');
+for(const m of limitHtml.matchAll(/(?:src|href)="([^"#]+)"/g)) {
+  assert.ok(!/^https?:/i.test(m[1]),'No remote executable UI assets');
+  await readFile(new URL('extension/'+m[1],root));
+}
 assert.equal(manifest.default_locale,'ja');
 for(const locale of ['ja','en']) {
   const messages=JSON.parse(await readFile(new URL(`extension/_locales/${locale}/messages.json`,root),'utf8'));

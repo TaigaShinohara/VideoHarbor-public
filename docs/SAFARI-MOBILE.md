@@ -1,6 +1,6 @@
 # VideoHarbor — iOS Safari Web Extension 運用ガイド
 
-VideoHarborをSafari Web Extensionへ変換して使うための仕様・導入手順です。**確認はiOSシミュレータまでで、物理のiPhone/iPad、macOSのSafari、iOS 15では未確認です。**以下の挙動と表は設計上の想定を含みます。利用できるAPIと確認済み環境は区別し、最新版の検証範囲は安定性検証記録を参照してください。
+VideoHarborをSafari Web Extensionへ変換して使うための仕様・導入手順です。**macOS Safari 26.6.2 では、ローカル合成ページの検出・保存（共有シート）と、使える録画方法の案内まで確認しました。物理のiPhone/iPad、iOSシミュレータ上の拡張操作、iOS 15は未確認です。**以下の挙動と表は設計上の想定を含みます。利用できるAPIと確認済み環境は区別し、最新版の検証範囲は安定性検証記録を参照してください。
 
 ---
 
@@ -48,6 +48,8 @@ xcrun safari-web-extension-converter extension/ \
 3. **Signing & Capabilities** でご自身のApple Developerアカウント（またはPersonal Team）の署名を選択します。
 4. 実行（Build & Run）すると、コンパニオンアプリが端末にインストールされます。
 
+手元のMacで未署名のまま試す場合は、証明書や鍵をリポジトリへ置かず、Xcodeのローカル実行だけを使います。配布用の署名は、所有者ご自身のMacでAppleの手順に従って行ってください。このリポジトリは署名鍵を扱いません。
+
 ---
 
 ## 3. iOS 実機での拡張機能の有効化（未確認の手順）
@@ -66,11 +68,12 @@ xcrun safari-web-extension-converter extension/ \
 
 | 機能 | デスクトップ Chrome | iOS Safari (拡張) | 理由・代替策 |
 | :--- | :---: | :---: | :--- |
-| **動画検出（DOM/JSON-LD/リンク）** | ○ 対応 | △ シミュレータで合成ページのみ確認 | 同一の検出エンジン（`collector.js`）で動作 |
-| **MP4直接保存** | ○ Chrome DL | ○ Web Share / DL | 共有シートから写真・ファイルを選ぶ想定。実機未確認 |
+| **動画検出（DOM/JSON-LD/リンク）** | ○ 対応 | △ macOS Safariの合成ページで確認。iOSは未確認 | 同一の検出エンジン（`collector.js`）で動作 |
+| **MP4直接保存** | ○ Chrome DL | ○ Web Share / DL | Safariでは共有シートへ渡す。共有先でのファイル確定は未確認 |
 | **HLS / DASH の MP4結合保存** | ○ Worker結合 | ○ Worker結合 | Screen Wake Lock APIでスリープを防止 |
-| **動画要素のみの録画** | ○ captureStream | × API非対応 | WebKitの仕様制約。OS標準画面収録を案内 |
-| **タブ / 画面全体の録画** | ○ getDisplayMedia | × API非対応 | WebKitの仕様制約。コントロールセンターの画面収録を案内 |
+| **動画要素のみの録画** | ○ captureStream | × API非対応 | 選べなくし、「動画を保存」か端末の画面収録を案内 |
+| **元のタブ全体の録画** | ○ tabCapture | × API非対応 | 選べなくし、画面・ウィンドウ録画へ案内 |
+| **画面・ウィンドウの録画** | ○ getDisplayMedia | △ macOS Safariで共有ダイアログまで確認。iOSは未確認 | 使えない環境では端末の画面収録を案内 |
 
 ---
 

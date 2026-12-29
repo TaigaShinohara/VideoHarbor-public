@@ -307,7 +307,8 @@ html:has(#record-view:not([hidden])) { scroll-padding-bottom: 130px; }
 #record-size { color: var(--muted); font-size: var(--caption); }
 #record-description { color: var(--muted); font-size: var(--caption); overflow-wrap: anywhere; }
 #record-message { color: var(--muted); font-size: var(--caption); overflow-wrap: anywhere; }
-.record-panel[data-state="error"] #record-message { color: var(--ink); }
+.record-panel[data-state="error"] #record-message { color: var(--ink); overflow-wrap: anywhere; }
+#capability-note { margin: 0 0 10px; }
 
 /* Result Section */
 .record-result { display: grid; gap: 14px; min-width: 0; }

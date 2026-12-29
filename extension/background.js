@@ -161,7 +161,10 @@ export async function openWorkspace(tab, options = {}) {
         await chrome.tabs.update(state.workspaceTabId, {active:true}); return state.id;
       }
     }
-    if ((await all()).filter(state=>!state.closed).length >= 4) throw new Error('作業タブは4つまでです。使い終わった作業タブを閉じてください。');
+    if ((await all()).filter(state=>!state.closed).length >= 4) {
+      await chrome.tabs.create({url:chrome.runtime.getURL('limit.html'), active:true});
+      throw new Error('作業タブは4つまでです。使い終わった作業タブを閉じてください。');
+    }
     const id = crypto.randomUUID();
     const state = {id, tabId:tab.id, url:tab.url || '', title:(tab.title || 'ページ').slice(0,160), items:[], previousItems:[], scan:{version:DISCOVERY_VERSION,sequence:0,at:null,currentCount:0,previousCount:0,omitted:0}, jobs:[], notices:[], scanned:false, ...(options.fromAction ? {fromAction:true} : {})};
     await save(state);
@@ -211,7 +214,7 @@ async function scan(state) {
   if (active(state)) throw new Error('保存処理が終わってから再スキャンしてください。');
   const tab = await liveTab(state.tabId);
   if (!tab || tab.url !== state.url) throw new Error('元ページが閉じられたか移動しました。そのページで拡張アイコンを押し直してください。');
-  if (!/^https?:\/\//.test(tab.url)) throw new Error('通常のHTTP/HTTPSページで拡張アイコンを押してください。Chromeの設定・ストア等は取得できません。');
+  if (!/^https?:\/\//.test(tab.url)) throw new Error('通常のHTTP/HTTPSページで拡張アイコンを押してください。ブラウザの設定画面やスタートページは取得できません。');
   if (isUnsupportedSiteURL(tab.url) || isUnsupportedSiteURL(state.url)) {
     state.items = [];
     state.videoElements = [];
@@ -280,7 +283,7 @@ async function ownedDownload(state, id) {
   if (!Number.isSafeInteger(id) || id < 0) throw new Error('保存結果の指定が不正です。');
   const known=[...(state.jobs || []),...(state.history || [])].some(job=>job.downloadId===id);
   const [item]=await chrome.downloads.search({id});
-  if (!item || (!known && item.byExtensionId !== chrome.runtime.id)) throw new Error('この拡張の保存結果を確認できません。Chromeのダウンロード履歴を確認してください。');
+  if (!item || (!known && item.byExtensionId !== chrome.runtime.id)) throw new Error('この拡張の保存結果を確認できません。ブラウザのダウンロード履歴を確認してください。');
   return item;
 }
 async function locate(state, ref) {
@@ -405,7 +408,10 @@ async function claim(state, instance, mode, wantStream = true) {
     const tab = await liveTab(state.tabId);
     if (!tab || tab.url !== state.url) throw new Error('元ページが閉じられたか移動しました。拡張を押し直してください。');
     if (isUnsupportedSiteURL(tab.url)) throw new Error(UNSUPPORTED_SITE_MESSAGE);
-    const captured = await chrome.tabCapture.getCapturedTabs();
+    if (typeof chrome.tabCapture?.getMediaStreamId !== 'function') {
+      throw new Error('このブラウザでは、元のタブ全体の録画ができません。「画面・ウィンドウ」で対象を選んでください。');
+    }
+    const captured = typeof chrome.tabCapture.getCapturedTabs === 'function' ? await chrome.tabCapture.getCapturedTabs() : [];
     if (captured.some(t=>t?.tabId === state.tabId && t.status !== 'stopped' && t.status !== 'error')) throw new Error('このタブはすでに録画されています。');
     return {streamId:await chrome.tabCapture.getMediaStreamId({targetTabId:state.tabId,consumerTabId:state.workspaceTabId})};
   } catch(error) { await sessionStore.remove('captureLock'); throw error; }
@@ -442,7 +448,7 @@ chrome.runtime.onMessage.addListener((message,sender,respond) => {
       }
       case 'show-download': {
         const item=await ownedDownload(state,message.downloadId);
-        if (item.state !== 'complete' || item.exists === false) throw new Error('保存ファイルが見つかりません。Chromeのダウンロード履歴を確認してください。');
+        if (item.state !== 'complete' || item.exists === false) throw new Error('保存ファイルが見つかりません。ブラウザのダウンロード履歴を確認してください。');
         await chrome.downloads.show(item.id); return {};
       }
       case 'locate-source': {

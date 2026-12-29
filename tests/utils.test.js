@@ -65,6 +65,9 @@ test('public errors do not reproduce signed media URLs',()=>{
   const s=publicError(new Error('Failed https://example.test/media?secret=token'));
   assert.ok(!s.includes('secret'));assert.ok(s.includes('[URL]'));
   assert.match(publicError({name:'AbortError'}),/キャンセル/);
+  assert.equal(publicError({}), '処理に失敗しました。');
+  assert.equal(publicError({message:{detail:'nope'}}), '処理に失敗しました。');
+  assert.equal(publicError('[object Object]'), '処理に失敗しました。');
   for (const url of ['HTTPS://media.test/person-SyntheticName?Signature=SyntheticPrivate',
     'hTtP://media.test/person-SyntheticName?Signature=SyntheticPrivate',
     'BLOB:https://media.test/person-SyntheticName', 'DaTa:video/mp4;base64,SyntheticPrivate']) {

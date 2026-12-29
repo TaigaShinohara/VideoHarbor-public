@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "VideoHarbor",
-  "version": "0.6.7",
+  "version": "0.6.8",
   "default_locale": "ja",
   "minimum_chrome_version": "116",
   "incognito": "not_allowed",

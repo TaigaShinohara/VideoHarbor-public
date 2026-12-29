@@ -841,6 +841,28 @@ test('restoring a workspace skips null records without losing valid results',asy
   assert.equal(await h.openWorkspace(h.tabs.get(1)),'work');
 });
 
+test('a fifth workspace opens a visible limit page instead of failing only in the toolbar',async t=>{
+  const h=await browser(t);
+  for (const id of [2,3,4]) {
+    h.tabs.set(id,{id,url:`https://page-${id}.test/`,title:`Page ${id}`});
+    await h.openWorkspace(h.tabs.get(id));
+  }
+  h.tabs.set(5,{id:5,url:'https://page-5.test/',title:'Page 5'});
+  await assert.rejects(h.openWorkspace(h.tabs.get(5)),/作業タブは4つまでです/);
+  const limit=[...h.tabs.values()].find(tab=>tab.url==='chrome-extension://test/limit.html');
+  assert.ok(limit,'limit page is opened');
+  assert.equal(limit.active,true);
+});
+
+test('tab capture without the tabCapture API returns a Japanese explanation',async t=>{
+  const h=await browser(t);
+  delete h.chrome.tabCapture;
+  const response=await h.send({type:'capture',mode:'tab'});
+  assert.equal(response.ok,false);
+  assert.match(response.error,/元のタブ全体の録画ができません/);
+  assert.doesNotMatch(response.error,/undefined|getCapturedTabs/);
+});
+
 test('a missing frame result does not obscure the main frame',async t=>{
   const h=await browser(t);
   h.setScriptResults([null,{frameId:0,result:{frameToken:'top',documentURL:h.state.url,items:[]}}]);

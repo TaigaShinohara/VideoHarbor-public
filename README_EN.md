@@ -3,11 +3,11 @@
 [![CI](https://github.com/TaigaShinohara/VideoHarbor-public/actions/workflows/ci.yml/badge.svg)](https://github.com/TaigaShinohara/VideoHarbor-public/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Manifest V3](https://img.shields.io/badge/Manifest-V3-success.svg)](extension/manifest.json)
-[![Platform](https://img.shields.io/badge/Platform-Chrome%20116%2B%20%7C%20Safari%20(simulator%20only)-orange.svg)](docs/SAFARI-MOBILE.md)
+[![Platform](https://img.shields.io/badge/Platform-Chrome%20116%2B%20%7C%20Safari%20(macOS%20checked)-orange.svg)](docs/SAFARI-MOBILE.md)
 
 English | [日本語](README.md)
 
-**VideoHarbor** is a privacy-first, open-source browser extension (Chrome, with a Safari Web Extension conversion checked only in the iOS Simulator) designed for direct video saving and selective recording (specific video element, entire tab, screen, or window).
+**VideoHarbor** is a privacy-first, open-source browser extension (Chrome, with a Safari Web Extension that offers only the save and record methods the browser actually supports) designed for direct video saving and selective recording (specific video element, entire tab, screen, or window).
 
 Zero build steps, zero external runtime dependencies, 100% local processing.
 
@@ -27,8 +27,8 @@ Zero build steps, zero external runtime dependencies, 100% local processing.
   - Automatically pauses the source video when recording finishes; synchronizes playback state upon start.
   - **Tab & Display Recording**: Supports tab capture (`tabCapture`) and full screen / window recording via standard picker (`getDisplayMedia`).
   - Sequential streaming file write support via File System Access API (OPFS).
-- **Mobile & Safari Web Extension (simulator-verified only)**:
-  - Convertible to a Safari Web Extension. Checked only in the iOS Simulator; physical iPhone/iPad, macOS Safari and iOS 15 are unverified. see [docs/SAFARI-MOBILE.md](docs/SAFARI-MOBILE.md).
+- **Mobile & Safari Web Extension**:
+  - Convertible to a Safari Web Extension. macOS Safari was checked with local sample pages for detection, share-sheet saving, and guidance when a recording method is unavailable. Physical iPhone/iPad, Safari on the iOS Simulator, and iOS 15 remain unverified. See [docs/SAFARI-MOBILE.md](docs/SAFARI-MOBILE.md). On Safari, recording only the chosen video or the whole source tab is unavailable; use screen/window recording or Save.
   - Responsive layout with `env(safe-area-inset-*)` adherence and touch-friendly 44px+ tap targets.
   - Without `chrome.downloads`, direct MP4 files can also be fetched and inspected within a 256 MiB budget, then handed to a destination through **Web Share API**. A successful share means handoff, not confirmed persistence in Photos or Files.
   - One prepared file is retained per workspace until confirmed download completion or explicit discard. Retry sharing uses the retained bytes, including after rescanning. Another source or format cannot silently replace them. Closing/reloading the workspace or stopping the browser loses in-memory data. See the [stability validation record](docs/STABILITY-2026-11-04.md).
@@ -51,8 +51,8 @@ Zero build steps, zero external runtime dependencies, 100% local processing.
 3. Click **Load unpacked** and select the **`extension/`** folder in this repository.
 4. Open any webpage and click the VideoHarbor icon in the toolbar.
 
-### Safari (physical devices unverified)
-See the detailed guide in [docs/SAFARI-MOBILE.md](docs/SAFARI-MOBILE.md) for converter commands, building with Xcode, and testing in simulator or on device.
+### Safari (physical iPhone unverified)
+See the detailed guide in [docs/SAFARI-MOBILE.md](docs/SAFARI-MOBILE.md) for converter commands, building with Xcode, and testing in the simulator or on a device.
 
 ---
 

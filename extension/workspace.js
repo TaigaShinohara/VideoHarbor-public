@@ -9,6 +9,7 @@ import { groupVideos } from './video-view.js';
 import {resources,candidateLabel,videoReferences,referenceKey,videoReferenceId,displayText,videoGroupLabels} from './presentation.js';
 import { OnboardingStateController, createVisualElement } from './onboarding.js';
 import { ensureConsent } from './consent.js';
+import { preferredRecordMode, recordingCapabilities, unavailableRecordMessage } from './capabilities.js';
 const KIND = 'videos';
 const $ = id => document.getElementById(id);
 const sessionId = new URL(location.href).searchParams.get('id');
@@ -42,6 +43,12 @@ function selectVideoForRecording(reference) {
   if(reference) {
     const key=videoKey(reference);
     if(!recordingChoices.some(group=>videoKey(group.source)===key)) {error(new Error('動画が見つかりません。元ページを確認して再スキャンしてください。'));return;}
+    if(!recordingCapabilities().video) {
+      error(new Error(unavailableRecordMessage('video')));
+      showView('record');
+      updateRecording(recorder.snapshot());
+      return;
+    }
     $('record-video').value=key;
     document.querySelector('[name="record-mode"][value="video"]').checked=true;
   }
@@ -55,7 +62,10 @@ async function send(type, extra = {}) {
   if (!response?.ok) throw new Error(response?.error || '拡張の接続が切れました。作業タブを開き直してください。');
   return response.data;
 }
-function error(error) { $('error').textContent=publicError(error); $('error').hidden=false; }
+function error(error) {
+  $('error').textContent=publicError(error); $('error').hidden=false;
+  $('error').scrollIntoView?.({block:'nearest'});
+}
 function clearError() { $('error').hidden=true; }
 function element(tag, cls, text) { const e = document.createElement(tag); if(cls)e.className=cls; if(text !== undefined)e.textContent=text; return e; }
 function icon(name) {
@@ -120,7 +130,15 @@ function updateSummary() {
     $('select-visible').disabled=busy || !visible.length;
     $('clear').disabled=busy || !selected.size;
     for(const el of document.querySelectorAll('.image-select')) el.disabled=busy;
-  } else for(const el of document.querySelectorAll('.direct-save,.media-save,.frame-permission,.output-format,.record-video-button')) el.disabled=busy;
+  } else {
+    const retained=mediaSaver.retained();
+    for(const el of document.querySelectorAll('.direct-save,.media-save,.frame-permission,.output-format,.record-video-button')) {
+      const url=elementURL(el);
+      el.disabled=busy || Boolean(retained && url && url!==retained[0] && (el.classList.contains('direct-save') || el.classList.contains('media-save')))
+        || (el.classList.contains('record-video-button') && !recordingCapabilities().video);
+      if(el.classList.contains('record-video-button')) el.hidden=!recordingCapabilities().video;
+    }
+  }
   $('record-tab').disabled=mediaSaver.busy;
   for(const id of ['save-retained-media','discard-retained-media'])$(id).disabled=busy;
 }
@@ -285,6 +303,8 @@ function renderVideos() {
       if(isBusy() || recorder?.busy)return;
       try {
         const outputFormat=validateOutputFormat(item,formatSelections.get(item.url) || 'auto');
+        const held=mediaSaver.retained();
+        if(held && held[0]!==item.url){error(new Error('準備済みの動画を保存・共有するか、明示的に破棄してから別の動画・形式を取得してください。'));return;}
         if(item.type==='direct' && chrome.downloads?.download)return saveURLs([item.url],outputFormat);
         void mediaSaver.start(item,state.title,outputFormat).catch(error);
       } catch(e){error(e);}
@@ -302,11 +322,15 @@ function renderVideos() {
       requestPending=true;updateSummary();
       Promise.resolve(permission).then(async granted=>{
         if(!granted)throw new Error('埋め込みサイトへのアクセスは許可されませんでした。もう一度試せます。');
+        $('frame-access-status').hidden=true;
         requestPending=false;
         const scanned=await scan();
         if(scanned)$('download-heading').focus();
         else if(button.isConnected)button.focus();
-      }).catch(e=>{error(e);restorePermissionFocus=true;}).finally(()=>{
+      }).catch(e=>{
+        error(e);restorePermissionFocus=true;
+        if($('frame-access-status')){$('frame-access-status').hidden=false;$('frame-access-status').textContent=publicError(e);}
+      }).finally(()=>{
         requestPending=false;updateSummary();
         if(restorePermissionFocus && button.isConnected)button.focus();
       });
@@ -318,9 +342,10 @@ function renderVideos() {
 async function scan() {
   if(isBusy() || recorder?.busy) return;
   const fromEmpty=document.activeElement===$('empty-scan');
+  const rescanning=Boolean(state?.scanned);
   loading=true;clearError();updateSummary();$('message').textContent='ページから候補を探しています…';
-  try { applyState(await send('scan'));render();if(!sourceBlocked())$('message').textContent='';return true; }
-  catch(e){error(e);$('message').textContent='取得できませんでした。元ページからやり直せます。';return false;}
+  try { applyState(await send('scan'));render();if(!sourceBlocked())$('message').textContent=rescanning ? '候補を更新しました。' : '';return true; }
+  catch(e){error(e);$('message').textContent=sourceReadable() ? '取得できませんでした。元ページからやり直せます。' : 'このページでは取得できません。通常のHTTP/HTTPSページで開き直してください。';return false;}
   finally {
     loading=false;updateSummary();
     if(fromEmpty && (document.activeElement===document.body || document.activeElement===$('empty-scan'))) $($('empty').hidden ? 'download-heading' : 'empty-scan').focus({preventScroll:true});
@@ -329,13 +354,23 @@ async function scan() {
 const EMPTY_TITLE=$('empty')?.querySelector('h3')?.textContent;
 const EMPTY_COPY=$('empty')?.querySelector('p')?.textContent;
 function sourceBlocked() { return Boolean(state && isUnsupportedSiteURL(state.url)); }
+function sourceReadable() { return Boolean(state?.url && /^https?:\/\//.test(state.url)); }
 function render() {
   $('notices').textContent=displayText(state.notices.join(' '));$('notices').hidden=!state.notices.length;
   const emptyTitle=$('empty')?.querySelector('h3'), emptyCopy=$('empty')?.querySelector('p');
   if(emptyTitle && emptyCopy) {
-    emptyTitle.textContent=sourceBlocked() ? UNSUPPORTED_SITE_MESSAGE : EMPTY_TITLE;
-    emptyCopy.textContent=sourceBlocked() ? 'このページでは動画の検出、保存、動画だけの録画、タブの録画は行いません。画面・ウィンドウの録画は引き続き使えます。 Screen and window recording remains available.' : EMPTY_COPY;
+    if(sourceBlocked()) {
+      emptyTitle.textContent=UNSUPPORTED_SITE_MESSAGE;
+      emptyCopy.textContent='このページでは動画の検出、保存、動画だけの録画、タブの録画は行いません。画面・ウィンドウの録画は引き続き使えます。 Screen and window recording remains available.';
+    } else if(!sourceReadable()) {
+      emptyTitle.textContent='このページでは動画を探せません';
+      emptyCopy.textContent='通常のHTTP/HTTPSページで拡張アイコンを押してください。';
+    } else {
+      emptyTitle.textContent=EMPTY_TITLE;
+      emptyCopy.textContent=EMPTY_COPY;
+    }
   }
+  if($('empty-scan'))$('empty-scan').hidden=!sourceReadable() && !sourceBlocked();
   if(sourceBlocked())$('message').textContent=UNSUPPORTED_SITE_MESSAGE;
   KIND === 'images' ? renderImages() : renderVideos();
   if(KIND==='videos')updateVideoChoices();
@@ -414,12 +449,19 @@ function updateRecording(s) {
   const busy=['starting','awaiting-position-decision','awaiting-audio-decision','recording','paused','finalizing','saving'].includes(s.phase);
   const focused=document.activeElement, phaseChanged=previousRecordingPhase!==s.phase;
   const blocked=sourceBlocked();
+  const capture=s.capture || recordingCapabilities();
   if(blocked && !busy) {
     const displayMode=document.querySelector('[name="record-mode"][value="display"]');
     if(displayMode && !displayMode.checked) displayMode.checked=true;
   }
-  for(const input of document.querySelectorAll('[name="record-mode"]')) input.disabled=blocked && input.value!=='display';
-  const mode=document.querySelector('[name="record-mode"]:checked').value, disk=$('record-output').value==='file';
+  for(const input of document.querySelectorAll('[name="record-mode"]')) {
+    const unavailable=input.value==='video' ? !capture.video : input.value==='tab' ? !capture.tab : !capture.display;
+    input.disabled=unavailable || (blocked && input.value!=='display');
+  }
+  const preferred=preferredRecordMode(capture, document.querySelector('[name="record-mode"]:checked')?.value);
+  const preferredInput=document.querySelector(`[name="record-mode"][value="${preferred}"]`);
+  if(preferredInput && !preferredInput.disabled && !preferredInput.checked) preferredInput.checked=true;
+  const mode=document.querySelector('[name="record-mode"]:checked')?.value || preferred, disk=$('record-output').value==='file';
   const reference=selectedVideo();
   const audio=$('record-audio').checked;
   $('audio-hint').textContent=audio && mode==='video' ? '元動画の消音を解除してください。マイクは使いません。' : 'マイクは使いません。';
@@ -427,14 +469,28 @@ function updateRecording(s) {
   if(s.recorderAvailable===false && s.phase==='idle') {
     targetHint='この環境では録画できません。端末の画面収録か「動画を保存」をお試しください。';
   } else if(blocked) {
-    targetHint=`${UNSUPPORTED_SITE_MESSAGE} 画面・ウィンドウの録画は引き続き使えます。`;
+    targetHint=capture.display
+      ? `${UNSUPPORTED_SITE_MESSAGE} 画面・ウィンドウの録画は引き続き使えます。`
+      : `${UNSUPPORTED_SITE_MESSAGE} この環境では画面録画も使えないため、端末の画面収録をお使いください。`;
   } else if(mode==='video') {
-    if(reference)targetHint='録画開始と同時に元動画を再生します。';
+    if(!capture.video) targetHint=unavailableRecordMessage('video', capture);
+    else if(reference)targetHint='録画開始と同時に元動画を再生します。';
     else if(!recordingChoices.length)targetHint='元ページで動画を再生し、再スキャンしてください。';
-  } else if(mode==='tab') {
-    if(audio)targetHint='タブ内の他の音も入ります。';
+  } else if(mode=='tab') {
+    if(!capture.tab) targetHint=unavailableRecordMessage('tab', capture);
+    else if(audio)targetHint='タブ内の他の音も入ります。';
+  } else if(!capture.display) {
+    targetHint=unavailableRecordMessage('display', capture);
   } else {
     targetHint='開始時に共有する画面や別のタブを選べます。';
+  }
+  if($('capability-note')) {
+    const notes=[];
+    if(!capture.video) notes.push('このブラウザでは選んだ動画だけの録画ができません。');
+    if(!capture.tab) notes.push('元のタブ全体の録画も使えません。');
+    if(!capture.display) notes.push('画面・ウィンドウの録画も使えません。');
+    $('capability-note').hidden=!notes.length;
+    $('capability-note').textContent=notes.length ? `${notes.join('')}使える方法だけを選べます。保存は引き続き使えます。` : '';
   }
   $('video-choice').hidden=mode!=='video';
   $('selected-video').hidden=!reference;
@@ -461,7 +517,7 @@ function updateRecording(s) {
   $('preview-stage').dataset.phase=s.phase;
   $('record-state').textContent=phases[s.phase] || s.phase;$('record-state').dataset.state=s.phase;
   $('download-tab').disabled=busy;
-  $('record-options').disabled=busy;$('start-record').disabled=busy || (s.resultReady && !s.resultSaved) || (disk && !s.diskChosen) || (mode==='video' && !reference);
+  $('record-options').disabled=busy;$('start-record').disabled=busy || (s.resultReady && !s.resultSaved) || (disk && !s.diskChosen) || (mode==='video' && !reference) || Boolean(unavailableRecordMessage(mode, capture));
   $('choose-file').disabled=busy;
   const diskOption=$('record-output').querySelector('option[value="file"]');diskOption.disabled=!s.diskAvailable;
   $('file-choice').hidden=!disk;
@@ -505,7 +561,7 @@ function updateRecording(s) {
   $('live-badge').hidden=!(live || (s.method==='video' && ['recording','paused'].includes(s.phase)));
   $('live-label').textContent=showStill ? '検出時の静止画' : awaiting ? '共有中 · 録画未開始' : s.phase==='paused' ? '一時停止中' : '録画中';
   const videoStage=s.method==='video' && ['starting','awaiting-position-decision','awaiting-audio-decision','recording','paused'].includes(s.phase) ? ['play',s.phase==='starting' ? '選んだ動画を確認中' : (awaiting || positionDecision) ? '録画はまだ始まっていません' : s.phase==='paused' ? '動画の録画を一時停止中' : '選んだ動画を録画中',`${s.target || reference?.title || '選んだ動画'} · 結果は停止後に確認できます。`] : null;
-  const stage=videoStage || {starting:['refresh','共有する対象を確認','Chromeの案内に従ってください。'],finalizing:['refresh','保存を確定中','この作業タブを閉じないでください。'],saving:['refresh','ファイルを保存中','保存先を確認してください。'],ready:['download','録画できました','ファイルへ保存して完了です。'],saved:['check','保存しました','直前の録画 · WebM']}[s.phase];
+  const stage=videoStage || {starting:['refresh','共有する対象を確認','ブラウザの案内に従ってください。'],finalizing:['refresh','保存を確定中','この作業タブを閉じないでください。'],saving:['refresh','ファイルを保存中','保存先を確認してください。'],ready:['download','録画できました','ファイルへ保存して完了です。'],saved:['check','保存しました','直前の録画 · WebM']}[s.phase];
   if(stage) {
     $('stage-icon').querySelector('use').setAttribute('href',`icons.svg#${stage[0]}`);
     $('stage-title').textContent=displayText(stage[1]);$('stage-hint').textContent=displayText(stage[2]);
@@ -704,6 +760,7 @@ if(KIND === 'images') {
 }
 try {
   state=await send('hello');rebuildJobIndexes();$('source-title').textContent=displayText(state.title);
+  document.title=state.title ? `${displayText(state.title)} · VideoHarbor` : 'VideoHarbor';
   try{$('source-domain').textContent=new URL(state.url).hostname;}catch{}
   if(KIND==='videos')setupRecording();
   render();

@@ -14,11 +14,11 @@ export class RecordingResultView {
       if(id===null || controller.busy)return;
       const generation=this.preview.generation;
       this.folder.disabled=true;
-      Promise.resolve(showDownload(id)).catch(()=>{if(generation===this.preview.generation)this.explain('保存先を表示できません。Chromeのダウンロード履歴と、ファイルの移動・削除を確認してください。');})
+      Promise.resolve(showDownload(id)).catch(()=>{if(generation===this.preview.generation)this.explain('保存先を表示できません。ブラウザのダウンロード履歴と、ファイルの移動・削除を確認してください。');})
         .finally(()=>{if(generation===this.preview.generation)this.folder.disabled=controller.busy;});
     });
     this.player.addEventListener('error',()=>{
-      if(!this.root.hidden && this.player.error && this.player.getAttribute('src')===this.preview.url)this.explain('このChromeでは録画を再生できません。ファイルに保存して、対応するプレーヤーで確認してください。');
+      if(!this.root.hidden && this.player.error && this.player.getAttribute('src')===this.preview.url)this.explain('このブラウザでは録画を再生できません。ファイルに保存して、対応するプレーヤーで確認してください。');
     });
     window.addEventListener('pagehide',()=>this.clear());
     window.addEventListener('resize',()=>{if(!this.player.hidden)this.fitPlayer(false);});
@@ -71,7 +71,7 @@ export class RecordingResultView {
       catch(error) {
         if(operation!==this.operation)return;
         if(error?.name==='NotAllowedError')this.explain('下の動画の再生ボタンを押して、映像と音声を確認してください。');
-        else this.explain('このChromeでは録画を再生できません。保存したファイルを対応するプレーヤーで確認してください。');
+        else this.explain('このブラウザでは録画を再生できません。保存したファイルを対応するプレーヤーで確認してください。');
       }
     } catch {if(operation===this.operation)this.explain('録画ファイルを読み込めません。保存先の移動・削除や、ファイルへのアクセス許可を確認してください。');}
     finally {if(operation===this.operation){this.loading=false;this.play.disabled=this.controller.busy || !this.controller.snapshot().resultPlaybackAvailable;}}
