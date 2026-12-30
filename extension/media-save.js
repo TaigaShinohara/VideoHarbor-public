@@ -6,7 +6,7 @@ import { validateOutputFormat } from './output-format.js';
 import { isUnsupportedSiteURL, publicError, UNSUPPORTED_SITE_MESSAGE } from './utils.js';
 import { outputName } from './filenames.js';
 import { operationWait } from './operation-wait.js';
-import { shareFile } from './file-share.js';
+import { shareFile, shareInProgress } from './file-share.js';
 import { readDirectFile } from './direct-file.js';
 import { createMediaBudget } from './media-validation.js';
 
@@ -199,6 +199,12 @@ export class MediaSaver {
     }
   }
   async shareRetained(url,result) {
+    if(shareInProgress()) {
+      result.status='ready';
+      result.message='前の共有がまだ終わっていません。共有シートを閉じるか、終わるまで待ってから再試行してください。データは保持しています。';
+      this.emit();
+      return false;
+    }
     const controller=new AbortController();
     this.operation={controller,downloadId:null};
     this.controller=controller;this.busy=true;this.current=url;

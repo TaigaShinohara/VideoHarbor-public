@@ -42,7 +42,7 @@ export class RecordingResultView {
     this.name.textContent=snapshot.fileName || '録画ファイル';
     this.location.textContent=snapshot.resultSaved
       ? snapshot.downloadId!==null ? '「保存場所を表示」でファイルを確認できます。' : '開始前に選んだファイルに保存しました。'
-      : snapshot.resultShared ? '共有先へ渡しました。保存先で確認してください。録画データはこの画面に保持しています。'
+      : snapshot.resultShared ? '共有先へ渡しました。保存先で確認してください。WebMは写真アプリで再生できないことがあります。録画データはこの画面に保持しています。'
       : 'まだファイルへ保存していません。';
     this.play.disabled=!snapshot.resultPlaybackAvailable || this.loading;
     this.folder.hidden=!snapshot.resultSaved || snapshot.downloadId===null;

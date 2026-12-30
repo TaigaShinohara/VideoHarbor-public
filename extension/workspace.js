@@ -10,6 +10,7 @@ import {resources,candidateLabel,videoReferences,referenceKey,videoReferenceId,d
 import { OnboardingStateController, createVisualElement } from './onboarding.js';
 import { ensureConsent } from './consent.js';
 import { preferredRecordMode, recordingCapabilities, unavailableRecordMessage } from './capabilities.js';
+import { shareFormatHint } from './file-share.js';
 const KIND = 'videos';
 const $ = id => document.getElementById(id);
 const sessionId = new URL(location.href).searchParams.get('id');
@@ -161,6 +162,7 @@ function updateMediaUI() {
   updateSummary();
   $('retained-media').hidden=!retained;
   $('retained-media-message').textContent=retained ? `準備済みの動画 · ${formatBytes(retained[1].blob.size)} · ${retained[1].message}` : '';
+  if($('retained-media-hint'))$('retained-media-hint').textContent=retained ? `${shareFormatHint(retained[1].downloadName, retained[1].blob.type)} 共有できても、保存先で再生できるかは別に確認してください。保存してからこのタブを閉じてください。` : '';
   for(const id of ['save-retained-media','discard-retained-media'])$(id).disabled=mediaSaver.busy || Boolean(recorder?.busy);
   document.body.classList.toggle('media-saving',mediaSaver.busy);
   $('media-panel').hidden=!mediaSaver.busy;

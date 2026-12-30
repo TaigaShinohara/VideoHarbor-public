@@ -33,6 +33,12 @@ for(const name of await readdir(new URL('extension/',root))) {
   for(const m of source.matchAll(/new URL\(['"](\.\/[^'"]+)['"],\s*import\.meta\.url\)/g)) await readFile(new URL(m[1],path));
 }
 for(const path of ['workspace.html','workspace.css','limit.html','capabilities.js',manifest.background.service_worker]) await readFile(new URL('extension/'+path,root));
+const workspaceHtml=html;
+assert.match(workspaceHtml,/Safariの閉じる確認には、拡張の識別子が出ることがあります/);
+assert.match(workspaceHtml,/写真へ保存できない場合は「ファイルに保存」を選んでください/);
+assert.match(workspaceHtml,/id="retained-media-hint"/);
+assert.match(workspaceHtml,/aria-describedby="retained-media-hint"/);
+assert.match(await readFile(new URL('extension/workspace.js',root),'utf8'),/frame-access-status/);
 const limitHtml=await readFile(new URL('extension/limit.html',root),'utf8');
 assert.ok(!/<script/i.test(limitHtml),'limit page must not run scripts');
 for(const m of limitHtml.matchAll(/(?:src|href)="([^"#]+)"/g)) {

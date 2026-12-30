@@ -138,6 +138,28 @@ test('sharing a recording succeeds synchronously from the click but does not cla
   assert.equal(await h.controller.start('display',false,'memory'),false,'explicit discard required before replacing shared data');
 });
 
+test('sharing a recording stops waiting after 60 seconds and keeps the file until the previous share settles',async t=>{
+  const h=harness(t);await h.controller.start('display',false,'memory');await h.controller.stop();
+  delete chrome.downloads;
+  const pending=deferred();
+  navigator.canShare=()=>true;navigator.share=()=>pending.promise;
+  t.mock.timers.enable({apis:['setTimeout']});
+  const saving=h.controller.save();
+  t.mock.timers.tick(60000);
+  assert.equal(await saving,false);
+  const kept=h.controller.snapshot();
+  assert.equal(kept.phase,'ready');assert.equal(kept.resultReady,true);assert.equal(kept.resultShared,false);
+  assert.match(kept.message,/共有の結果を確認できませんでした/);
+  let retried=0;
+  navigator.share=()=>{retried++;return Promise.resolve();};
+  assert.equal(await h.controller.save(),false);
+  assert.equal(retried,0);
+  assert.match(h.controller.snapshot().message,/前の共有がまだ終わっていません/);
+  pending.resolve();await tick();
+  assert.equal(await h.controller.save(),true);
+  assert.equal(retried,1);
+});
+
 test('display picker runs synchronously before lock and final data survives stop', async (t) => {
   const h = harness(t);
   const started = h.controller.start('display', false, 'memory');
