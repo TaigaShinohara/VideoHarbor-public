@@ -604,6 +604,7 @@ test('mobile acquisition never auto-shares and the retained button shares synchr
   await h.saver.start(blobItem,'Mobile Title');
   const result=h.saver.status(blobItem.url);
   assert.equal(result.status,'ready');
+  assert.match(result.message,/保持/);
   assert.equal(shared.length,0);
   const sharing=h.saver.retry(blobItem.url);
   assert.equal(shared.length,1);
@@ -633,10 +634,15 @@ for(const stop of ['cancel','timeout']) {
     assert.equal(h.saver.busy,false);
     assert.equal(result.status,'ready');
     assert.equal(result.blob,blob);
+    let retried=0;
     const next=deferred();
-    Object.defineProperty(navigator,'share',{configurable:true,value:()=>next.promise});
-    const retry=h.saver.retry(blobItem.url);
+    Object.defineProperty(navigator,'share',{configurable:true,value:()=>{retried++;return next.promise;}});
+    assert.equal(await h.saver.retry(blobItem.url),false);
+    assert.equal(retried,0);
+    assert.match(result.message,/前の共有がまだ終わっていません/);
     pending.resolve();await tick();
+    const retry=h.saver.retry(blobItem.url);
+    assert.equal(retried,1);
     assert.equal(result.status,'sharing');
     assert.equal(h.saver.busy,true);
     next.resolve();assert.equal(await retry,true);

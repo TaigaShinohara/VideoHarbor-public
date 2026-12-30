@@ -1,5 +1,6 @@
 import { outputName } from './filenames.js';
-import { shareFile } from './file-share.js';
+import { shareFile, shareFormatHint } from './file-share.js';
+import { operationWait } from './operation-wait.js';
 import { isUnsupportedSiteURL, UNSUPPORTED_SITE_MESSAGE } from './utils.js';
 import { displayCaptureConstraints, recordingCapabilities, unavailableRecordMessage } from './capabilities.js';
 
@@ -701,7 +702,9 @@ export class RecorderController {
         if (finalName) result.fileName = String(finalName).split(/[\\/]/).at(-1) || result.fileName;
       } else {
         terminal = true;
-        const outcome=await shareFile(result.blob,result.fileName);
+        this._message = `録画の共有先を確認しています。${shareFormatHint(result.fileName, result.blob.type)}`;
+        this._emit();
+        const outcome=await operationWait(shareFile(result.blob, result.fileName), {timeout: 60000});
         result.shared=outcome.status==='shared';
         this._phase=outcome.status;
         this._message=outcome.message;
@@ -716,7 +719,9 @@ export class RecorderController {
         ? '保存をキャンセルしました。録画データは保持しています。'
         : downloadId !== undefined && !terminal
           ? '保存の完了を確認できませんでした。二重に保存しないよう、先にブラウザのダウンロード履歴を確認してください。録画データは保持しています。'
-          : '保存できませんでした。録画データは保持しています。保存先を確認して再試行してください。';
+          : downloadId === undefined
+            ? '共有の結果を確認できませんでした。録画データは保持しています。保存先を確認し、必要なら再試行してください。'
+            : '保存できませんでした。録画データは保持しています。保存先を確認して再試行してください。';
       return false;
     } finally {
       if (downloadId === undefined || terminal) URL.revokeObjectURL(url);

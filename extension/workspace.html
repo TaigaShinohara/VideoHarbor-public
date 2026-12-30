@@ -26,9 +26,10 @@
   </nav>
   <section id="download-view" class="view" role="tabpanel" aria-labelledby="download-tab">
     <section id="retained-media" class="notice" aria-label="準備済みの動画" hidden>
-      <p id="retained-media-message" role="status"></p>
+        <p id="retained-media-message" role="status"></p>
+        <p id="retained-media-hint" class="hint">写真へ保存できない場合は「ファイルに保存」を選んでください。共有できても、保存先で再生できるかは別に確認してください。</p>
       <div class="actions">
-        <button id="save-retained-media" data-testid="save-retained-media" class="primary">準備済みの動画を保存・共有</button>
+        <button id="save-retained-media" data-testid="save-retained-media" class="primary" aria-describedby="retained-media-hint">準備済みの動画を保存・共有</button>
         <button id="discard-retained-media" data-testid="discard-retained-media" class="secondary">準備済みの動画を破棄</button>
       </div>
     </section>
@@ -62,7 +63,7 @@
       <div id="frame-access" class="embedded-section" hidden>
         <h3>埋め込み動画の検出</h3>
         <p class="hint">外部サイトの埋め込み動画を調べるには、アクセス許可が必要です。</p>
-        <p id="frame-access-status" class="hint" role="status" hidden></p>
+        <p id="frame-access-status" class="hint" role="status" aria-live="polite" hidden></p>
         <div id="frame-sites" class="embed-list"></div>
       </div>
       <details id="unsupported" class="disclosure" hidden>
@@ -85,7 +86,7 @@
           <p class="hint"><strong>保存形式:</strong> MP4で保存できる動画はMP4、それ以外は元の形式が最初に選ばれます。対応するHLSは再圧縮せずMP4にまとめます。</p>
           <p class="hint"><strong>対応形式:</strong> 通常の動画ファイル、未暗号化のHLS・DASHに対応しています。1動画あたり最大256 MiBまで処理可能です。</p>
           <p class="hint"><strong>ご注意:</strong> ライブ配信・暗号化（DRM）された動画は保存できません。処理中はこのタブを閉じないでください。</p>
-          <p class="hint"><strong>ブラウザによる違い:</strong> 保存は、ブラウザのダウンロード機能がない場合は共有シートから端末へ渡します。録画できる範囲はブラウザによって異なり、使えない方法は選べません。サイトへのアクセス許可や、未保存のまま閉じる確認は、ブラウザ自身の画面で出ます。</p>
+          <p class="hint"><strong>ブラウザによる違い:</strong> 保存は、ブラウザのダウンロード機能がない場合は共有シートから端末へ渡します。録画できる範囲はブラウザによって異なり、使えない方法は選べません。サイトへのアクセス許可や、未保存のまま閉じる確認は、ブラウザ自身の画面で出ます。Safariの閉じる確認には、拡張の識別子が出ることがあります。iPhoneのSafariでは確認が出ないことがあるので、保存してから閉じてください。</p>
           <p class="hint"><button id="open-guide" class="secondary">使い方ガイドを見る</button></p>
         </div>
       </details>
@@ -232,7 +233,8 @@
             <p><strong>動画のみの録画:</strong> ページのメニューや動画に重ねた字幕は映りません。動画に焼き付いた字幕は残ります。</p>
             <p><strong>タブ・画面の録画:</strong> 選んだ範囲に映る通知や個人情報にご注意ください。</p>
             <p><strong>使えない録画:</strong> ブラウザが対応していない方法は選べません。その場合は、使える録画か「動画を保存」、または端末の画面収録をお使いください。</p>
-            <p><strong>閉じる確認:</strong> 未保存の動画や録画があるときに作業タブを閉じると、ブラウザが確認を出します。表示される名前はブラウザ側のものです。</p>
+            <p><strong>閉じる確認:</strong> 未保存の動画や録画があるときに作業タブを閉じると、ブラウザが確認を出します。Safariでは確認文に拡張の識別子が出ることがあります。VideoHarborの確認です。iPhoneのSafariでは確認が出ないことがあるので、保存してから閉じてください。</p>
+            <p><strong>録画の保存:</strong> 録画はWebMです。写真アプリで再生できない場合は「ファイルに保存」を選び、この画面の再生で確認してください。</p>
           </div>
         </details>
       </div>
